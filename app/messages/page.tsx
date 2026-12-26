@@ -120,6 +120,7 @@ function MessagesContent() {
   const sseConnected = useNotifications((s) => s.connected)
   const refreshNotifications = useNotifications((s) => s.refresh)
   const addCartItem = useCart((s) => s.addItem)
+  const setCartQty = useCart((s) => s.setQty)
   const refreshCart = useCart((s) => s.refresh)
 
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -469,16 +470,25 @@ function MessagesContent() {
     }
   }
 
+  function goToCheckout(offer: Offer) {
+    if (useCart.getState().items.some((i) => i.offerId === offer.id)) {
+      router.push('/checkout')
+      return
+    }
+    toast.error("Le prix négocié ne s'applique plus. Vérifiez votre panier avant de commander.")
+    router.push('/panier')
+  }
+
   async function handleProceedWithAcceptedOffer(offer: Offer) {
     if (!activeConv) return
     setCheckoutBusy(true)
     try {
-      const alreadyInCart = useCart
-        .getState()
-        .items.some((i) => i.listingId === activeConv.listing_id)
-      if (alreadyInCart) {
-        await refreshCart()
-        router.push('/checkout')
+      const line = useCart.getState().items.find((i) => i.listingId === activeConv.listing_id)
+      if (line) {
+        // The agreed price holds for the agreed quantity.
+        if (line.qty > offer.qty) await setCartQty(line, offer.qty)
+        else await refreshCart()
+        goToCheckout(offer)
         return
       }
       if (listing?.variants?.length) {
@@ -503,7 +513,7 @@ function MessagesContent() {
         },
         offer.qty,
       )
-      router.push('/checkout')
+      goToCheckout(offer)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Ajout au panier impossible.')
     } finally {
