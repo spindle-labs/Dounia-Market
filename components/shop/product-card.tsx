@@ -12,6 +12,7 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { formatMinor, formatRatingFromBp } from '@/lib/v2/money'
+import { smallPhoto } from '@/lib/v2/photos'
 import type { ListingSummary } from '@/lib/v2/types'
 import { useCart } from '@/stores/cart'
 import { useFavorites } from '@/stores/favorites'
@@ -24,7 +25,7 @@ export function ProductCard({ listing }: { listing: ListingSummary }) {
   const isFav = useFavorites((s) => s.items.some((i) => i.listing_id === listing.id))
 
   const href = `/produit/${encodeURIComponent(listing.slug || listing.id)}`
-  const image = listing.primary_media?.public_url || ''
+  const image = smallPhoto(listing.primary_media)
   const available = listing.status === 'active' && listing.stock_qty > 0
   const hasRating = listing.seller.rating_count > 0
 
@@ -40,10 +41,11 @@ export function ProductCard({ listing }: { listing: ListingSummary }) {
       await addItem({
         listingId: listing.id,
         sellerId: listing.seller_id,
+        sellerName: listing.seller.display_name,
         storeId: listing.store_id,
         title: listing.title,
         slug: listing.slug,
-        thumbnail: image || undefined,
+        thumbnail: image,
         currency: listing.currency,
         listPriceMinor: listing.price_minor,
         unitPriceMinor: listing.price_minor,
@@ -64,6 +66,8 @@ export function ProductCard({ listing }: { listing: ListingSummary }) {
         listing_id: listing.id,
         title: listing.title,
         slug: listing.slug,
+        seller_name: listing.seller.display_name,
+        photo_url: image,
         price_minor: listing.price_minor,
         currency: listing.currency,
         status: listing.status,

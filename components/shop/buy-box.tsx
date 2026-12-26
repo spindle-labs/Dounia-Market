@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner'
 import { v2Chat, v2Sellers, v2Trust } from '@/lib/v2/client'
 import { formatMinor, formatRatingFromBp, parseMajorToMinor } from '@/lib/v2/money'
+import { mainPhoto, smallPhoto } from '@/lib/v2/photos'
 import type { DeliveryRate, ListingDetail, PublicSellerProfile, Review } from '@/lib/v2/types'
 import { useAuth } from '@/stores/auth'
 import { useCart } from '@/stores/cart'
@@ -107,10 +108,7 @@ export function BuyBox({
   const isOwner = Boolean(user && user.id === listing.seller_id)
   const available = listing.status === 'active' && listing.stock_qty > 0
   const maxQty = Math.max(1, variant?.stock_qty ?? (variants.length > 0 ? 1 : listing.stock_qty))
-  const primaryImage =
-    listing.media?.find((m) => m.is_primary)?.public_url ||
-    listing.media?.[0]?.public_url ||
-    ''
+  const photo = smallPhoto(mainPhoto(listing.media))
 
   useEffect(() => {
     let active = true
@@ -159,10 +157,11 @@ export function BuyBox({
           variantId: variant?.id,
           variantLabel: variant?.label,
           sellerId: listing.seller_id,
+          sellerName: listing.seller.display_name,
           storeId: listing.store_id,
           title: listing.title,
           slug: listing.slug,
-          thumbnail: primaryImage || undefined,
+          thumbnail: photo,
           currency: listing.currency,
           listPriceMinor: listing.price_minor,
           unitPriceMinor: listing.price_minor,
@@ -185,6 +184,8 @@ export function BuyBox({
         listing_id: listing.id,
         title: listing.title,
         slug: listing.slug,
+        seller_name: listing.seller.display_name,
+        photo_url: photo,
         price_minor: listing.price_minor,
         currency: listing.currency,
         status: listing.status,

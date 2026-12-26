@@ -27,6 +27,7 @@ import {
   parseMajorToMinor,
   SUPPORTED_CURRENCIES,
 } from '@/lib/v2/money'
+import { smallPhoto } from '@/lib/v2/photos'
 import type {
   Category,
   CurrencyCode,
@@ -622,14 +623,15 @@ export default function MerchantProductsPage() {
                 {filtered.map((l) => {
                   const busy = busyId === l.id
                   const shownStatus = l.moderation_status === 'approved' ? l.status : l.moderation_status
+                  const photo = smallPhoto(l.primary_media)
                   return (
                     <tr key={l.id} className="block px-4 py-3.5 transition-colors hover:bg-secondary/20 md:table-row">
                       <td className="block md:table-cell md:px-5 md:py-3.5">
                         <div className="flex items-center gap-3">
                           <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-secondary/60">
-                            {l.primary_media?.public_url ? (
+                            {photo ? (
                               <Image
-                                src={l.primary_media.public_url}
+                                src={photo}
                                 alt={l.title}
                                 fill
                                 sizes="44px"
@@ -1035,7 +1037,7 @@ export default function MerchantProductsPage() {
                           className="group relative aspect-square overflow-hidden rounded-lg border border-border bg-secondary"
                         >
                           <Image
-                            src={m.public_url}
+                            src={m.thumbnail_url ?? m.public_url}
                             alt="Photo annonce"
                             fill
                             sizes="96px"

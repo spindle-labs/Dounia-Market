@@ -18,6 +18,7 @@ export const lineKey = (line: CartLineKey) => `${line.listingId}:${line.variantI
 export interface CartLineItem extends CartLineKey {
   variantLabel?: string
   sellerId?: string
+  sellerName?: string
   storeId?: string
   title: string
   slug?: string
@@ -36,6 +37,7 @@ export interface CartLineItem extends CartLineKey {
 export interface AddCartLineInput extends CartLineKey {
   variantLabel?: string
   sellerId?: string
+  sellerName?: string
   storeId?: string
   title: string
   slug?: string
@@ -78,18 +80,18 @@ interface CartState {
   toggle: () => void
 }
 
-function mapServerCart(view: CartView, fallbackMeta: Map<string, Partial<CartLineItem>>) {
+function mapServerCart(view: CartView) {
   const items: CartLineItem[] = (view.items ?? []).map((item) => {
-    const meta = fallbackMeta.get(item.listing_id)
     return {
       listingId: item.listing_id,
       variantId: item.variant_id,
       variantLabel: item.variant_label,
       sellerId: item.seller_id,
+      sellerName: item.seller_name,
       storeId: item.store_id,
       title: item.title,
-      slug: meta?.slug,
-      thumbnail: meta?.thumbnail,
+      slug: item.slug,
+      thumbnail: item.photo_url,
       currency: item.currency,
       listPriceMinor: item.list_price_minor,
       unitPriceMinor: item.unit_price_minor,
@@ -112,14 +114,6 @@ function mapServerCart(view: CartView, fallbackMeta: Map<string, Partial<CartLin
 
 function computeGuestSubtotal(items: CartLineItem[]): number {
   return sumMinor(items.map((item) => item.lineTotalMinor))
-}
-
-function buildMetaMap(items: CartLineItem[]): Map<string, Partial<CartLineItem>> {
-  const map = new Map<string, Partial<CartLineItem>>()
-  for (const item of items) {
-    map.set(item.listingId, { slug: item.slug, thumbnail: item.thumbnail })
-  }
-  return map
 }
 
 export const useCart = create<CartState>()(
@@ -145,7 +139,6 @@ export const useCart = create<CartState>()(
 
         const wasGuest = get().mode === 'guest'
         const guestItems = wasGuest ? [...get().items] : []
-        const metaMap = buildMetaMap(get().items)
         set({ mode: 'server', loading: true, error: null })
 
         // Merge any guest cart lines into the server cart once on login.
@@ -162,7 +155,7 @@ export const useCart = create<CartState>()(
         try {
           const view = await v2Cart.get()
           set({
-            ...mapServerCart(view, metaMap),
+            ...mapServerCart(view),
             mode: 'server',
             loading: false,
             error: null,
@@ -175,11 +168,10 @@ export const useCart = create<CartState>()(
 
       refresh: async () => {
         if (get().mode !== 'server') return
-        const metaMap = buildMetaMap(get().items)
         set({ loading: true, error: null })
         try {
           const view = await v2Cart.get()
-          set({ ...mapServerCart(view, metaMap), loading: false, error: null })
+          set({ ...mapServerCart(view), loading: false, error: null })
         } catch (err) {
           const message = err instanceof V2ApiError ? err.message : 'Impossible de charger le panier.'
           set({ loading: false, error: message })
@@ -202,8 +194,6 @@ export const useCart = create<CartState>()(
 
       addItem: async (input, qty = 1) => {
         const safeQty = Math.max(1, Math.trunc(qty))
-        const metaMap = buildMetaMap(get().items)
-        metaMap.set(input.listingId, { slug: input.slug, thumbnail: input.thumbnail })
 
         if (get().mode === 'server') {
           set({ loading: true, error: null })
@@ -213,7 +203,7 @@ export const useCart = create<CartState>()(
               variant_id: input.variantId,
               qty: safeQty,
             })
-            set({ ...mapServerCart(view, metaMap), isOpen: true, loading: false, error: null })
+            set({ ...mapServerCart(view), isOpen: true, loading: false, error: null })
           } catch (err) {
             const message = err instanceof V2ApiError ? err.message : 'Ajout au panier impossible.'
             set({ loading: false, error: message })
@@ -243,6 +233,7 @@ export const useCart = create<CartState>()(
               variantId: input.variantId,
               variantLabel: input.variantLabel,
               sellerId: input.sellerId,
+              sellerName: input.sellerName,
               storeId: input.storeId,
               title: input.title,
               slug: input.slug,
@@ -275,12 +266,11 @@ export const useCart = create<CartState>()(
           return
         }
 
-        const metaMap = buildMetaMap(get().items)
         if (get().mode === 'server') {
           set({ loading: true, error: null })
           try {
             const view = await v2Cart.updateItem(line.listingId, line.variantId, { qty: safeQty })
-            set({ ...mapServerCart(view, metaMap), loading: false, error: null })
+            set({ ...mapServerCart(view), loading: false, error: null })
           } catch (err) {
             const message = err instanceof V2ApiError ? err.message : 'Mise à jour du panier impossible.'
             set({ loading: false, error: message })
@@ -314,13 +304,12 @@ export const useCart = create<CartState>()(
       },
 
       removeItem: async (line) => {
-        const metaMap = buildMetaMap(get().items)
 
         if (get().mode === 'server') {
           set({ loading: true, error: null })
           try {
             const view = await v2Cart.removeItem(line.listingId, line.variantId)
-            set({ ...mapServerCart(view, metaMap), loading: false, error: null })
+            set({ ...mapServerCart(view), loading: false, error: null })
           } catch (err) {
             const message = err instanceof V2ApiError ? err.message : 'Suppression impossible.'
             set({ loading: false, error: message })
@@ -348,7 +337,7 @@ export const useCart = create<CartState>()(
               lastView = await v2Cart.removeItem(line.listingId, line.variantId)
             }
             if (lastView) {
-              set({ ...mapServerCart(lastView, new Map()), loading: false, error: null })
+              set({ ...mapServerCart(lastView), loading: false, error: null })
             } else {
               set({ items: [], subtotalMinor: 0, loading: false, error: null })
             }

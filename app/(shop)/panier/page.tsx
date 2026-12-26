@@ -103,8 +103,12 @@ export default function CartPage() {
                     >
                       {item.title}
                     </Link>
-                    {item.variantLabel && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">{item.variantLabel}</p>
+                    {(item.variantLabel || item.sellerName) && (
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {[item.variantLabel, item.sellerName && `Vendu par ${item.sellerName}`]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
                     )}
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <span className="tabular-nums">
