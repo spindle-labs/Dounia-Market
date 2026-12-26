@@ -12,7 +12,8 @@ const SECTIONS: LegalSection[] = [
     body: [
       "Votre compte : nom, e-mail, numéro de téléphone et mot de passe. Le mot de passe est transformé avant d'être enregistré : personne ne peut le lire, nous non plus.",
       'Vos achats et vos ventes : annonces, photos, adresses de livraison, commandes, références de paiement, messages, offres et avis.',
-      "Si vous demandez à faire vérifier votre compte vendeur : le nom de votre entreprise et votre numéro fiscal, dont nous ne gardons qu'une version en partie masquée.",
+      "Si vous demandez à faire vérifier votre compte vendeur : votre nom, votre date de naissance, le numéro et les photos de votre pièce d'identité, une photo de vous avec elle, et le compte où vous payer. Pour une entreprise : aussi son RCCM, son NIF et leurs documents. Tout cela est chiffré.",
+      "Les règles que vous avez acceptées, et la date.",
       "Si vous avez un compte : les annonces que vous ouvrez et vos dernières recherches. Sans compte, ou si vous désactivez les suggestions, rien de cela n'est enregistré.",
       "Pour la sécurité : l'adresse réseau et le navigateur de chaque connexion.",
     ],
@@ -27,6 +28,7 @@ const SECTIONS: LegalSection[] = [
     title: 'Qui peut les voir',
     body: [
       "Le vendeur voit le nom, le téléphone et l'adresse de livraison des commandes qu'il doit remettre. L'acheteur voit le nom et la ville du vendeur. Vos avis sont publics.",
+      "Un dossier vendeur n'est lu que par l'équipe qui le vérifie, et chaque ouverture d'un document est enregistrée. Les acheteurs voient seulement le badge, et le nom de l'entreprise s'il y en a une.",
       "Si le vendeur confie le colis à un livreur, celui-ci voit le nom, le téléphone et l'adresse de l'acheteur jusqu'à la fin de la livraison, ainsi que le téléphone du vendeur. L'acheteur et le vendeur voient le nom et le téléphone du livreur.",
       "Si vous payez en ligne, la page de paiement est celle de Kadryza. Nous lui donnons le montant et la référence de la commande. Votre numéro Airtel Money ou Moov Money est saisi chez eux.",
       "L'entreprise qui héberge le site et celle qui envoie nos e-mails traitent ces informations pour nous.",
@@ -36,6 +38,7 @@ const SECTIONS: LegalSection[] = [
     title: 'Combien de temps',
     body: [
       "Les informations de votre compte sont gardées tant qu'il existe. Si vous le supprimez, elles sont effacées tout de suite. Les commandes et les paiements terminés sont gardés sans votre nom, comme preuve des ventes. Vos messages restent visibles pour la personne qui les a reçus.",
+      "Les photos d'un dossier vendeur sont effacées 30 jours après notre réponse, ou tout de suite si vous retirez votre dossier. Un dossier jamais terminé est effacé après 90 jours. Les réponses restent chiffrées tant que le compte existe, pour repérer une même pièce utilisée par deux comptes.",
       'Les annonces que vous avez ouvertes et vos recherches sont effacées après 90 jours.',
       "Les notifications sont effacées après 6 mois. Les essais de connexion ratés, et l'adresse réseau de ceux qui nous écrivent par la page Contact, sont effacés après environ un jour.",
     ],

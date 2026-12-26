@@ -15,6 +15,7 @@ export const dynamic = 'force-dynamic'
 const BLOCKED_AUTH_PATHS = new Set([
   'auth/login',
   'auth/register',
+  'auth/register/verify',
   'auth/otp/send',
   'auth/otp/verify',
   'auth/logout',
@@ -36,6 +37,9 @@ const FORWARDED_RESPONSE_HEADERS = [
   'cache-control',
   'etag',
   'retry-after',
+  // They keep a paper sent by a seller from acting as a page of this site.
+  'content-security-policy',
+  'x-content-type-options',
 ] as const
 
 function validateSegments(segments: string[]): string | null {

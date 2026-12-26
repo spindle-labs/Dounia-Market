@@ -58,7 +58,6 @@ import type {
   ListingSearchParams,
   ListOrdersOutputBody,
   ListPayoutsOutputBody,
-  ListPendingSellersOutputBody,
   ListReportsOutputBody,
   ListSavedSearchesOutputBody,
   ListStoresOutputBody,
@@ -87,6 +86,7 @@ import type {
   RealtimeEvent,
   OrderReturn,
   RegisterRequestBody,
+  RegistrationProof,
   ReturnRequestBody,
   RelistListingInputBody,
   Report,
@@ -95,14 +95,21 @@ import type {
   ResolveDisputeInputBody,
   ResolveReportInputBody,
   Review,
-  ReviewSellerInputBody,
   RevokeSessionOutputBody,
   SanitizedAuthResult,
   SavedSearch,
+  SellerAnswers,
   SellerCancelInputBody,
+  SellerDesk,
+  SellerFile,
+  SellerFileDecision,
+  SellerFileKind,
+  SellerFileQueue,
+  SellerFileReview,
+  SellerFileSummary,
   SellerMeResponse,
   SellerOrdersOutputBody,
-  SellerReviewResult,
+  SellerPaperKind,
   SellerSuborderStatusInputBody,
   SellerSuborderView,
   SendMessageInputBody,
@@ -118,7 +125,6 @@ import type {
   UpdateStoreRequestBody,
   UpdateUserRolesInputBody,
   UpdateUserStatusInputBody,
-  UpgradeRequestBody,
   User,
   UserSummary,
   WalletEntriesOutputBody,
@@ -364,6 +370,8 @@ export function subscribeV2Events(handlers: EventSubscriptionHandlers): () => vo
 export const v2Auth = {
   register: (body: RegisterRequestBody) =>
     authBffFetch<SanitizedAuthResult>('register', { method: 'POST', body }),
+  proveContact: (body: Omit<OtpVerifyRequestBody, 'purpose' | 'display_name'>) =>
+    authBffFetch<RegistrationProof>('register/verify', { method: 'POST', body }),
   login: (body: LoginRequestBody) =>
     authBffFetch<SanitizedAuthResult>('login', { method: 'POST', body }),
   sendOtp: (body: OtpSendRequestBody) =>
@@ -405,10 +413,23 @@ export const v2Sellers = {
     v2Fetch<SellerMeResponse>('sellers/me', { method: 'PATCH', body }),
   activate: (body: ActivateRequestBody = {}) =>
     v2Fetch<ActivateResponse>('sellers/activate', { method: 'POST', body }),
-  upgradeRequest: (body: UpgradeRequestBody) =>
-    v2Fetch<SellerMeResponse>('sellers/upgrade-request', { method: 'POST', body }),
   getPublic: (userId: string) =>
     v2Fetch<PublicSellerProfile>(`sellers/${encodeURIComponent(userId)}`),
+}
+
+/** The file somebody opens to sell: what they answer, the papers they photograph, and the reply. */
+export const v2SellerFile = {
+  desk: () => v2Fetch<SellerDesk>('seller/file'),
+  open: (kind: SellerFileKind) => v2Fetch<SellerFile>('seller/file', { method: 'POST', body: { kind } }),
+  /** Each section sent replaces the one kept, the others do not change. */
+  save: (body: Partial<SellerAnswers>) => v2Fetch<SellerFile>('seller/file', { method: 'PATCH', body }),
+  putPaper: (kind: SellerPaperKind, photo: Blob) => {
+    const form = new FormData()
+    form.append('file', photo, kind)
+    return v2Fetch<SellerFile>(`seller/file/papers/${kind}`, { method: 'PUT', body: form })
+  },
+  send: () => v2Fetch<SellerFile>('seller/file/send', { method: 'POST', body: { accept_rules: true } }),
+  withdraw: () => v2Fetch<SellerFile>('seller/file/withdraw', { method: 'POST' }),
 }
 
 export const v2Stores = {
@@ -681,13 +702,18 @@ export const v2Admin = {
     v2Fetch<ListUsersOutputBody>('admin/users', { query: params }),
   updateUserStatus: (id: string, body: UpdateUserStatusInputBody) =>
     v2Fetch<UserSummary>(`admin/users/${encodeURIComponent(id)}/status`, { method: 'PATCH', body }),
-  listPendingSellers: (params?: { limit?: number; offset?: number }) =>
-    v2Fetch<ListPendingSellersOutputBody>('admin/sellers/pending', { query: params }),
-  reviewSeller: (userId: string, body: ReviewSellerInputBody) =>
-    v2Fetch<SellerReviewResult>(`admin/sellers/${encodeURIComponent(userId)}/review`, {
-      method: 'POST',
-      body,
-    }),
+  listSellerFiles: (params: { status: SellerFileQueue; limit?: number; offset?: number }) =>
+    v2Fetch<{ items: SellerFileSummary[]; total: number }>('admin/seller-files', { query: params }),
+  sellerFile: (id: string) => v2Fetch<SellerFileReview>(`admin/seller-files/${encodeURIComponent(id)}`),
+  takeSellerFile: (id: string) =>
+    v2Fetch<SellerFileReview>(`admin/seller-files/${encodeURIComponent(id)}/take`, { method: 'POST' }),
+  decideSellerFile: (id: string, body: SellerFileDecision) =>
+    v2Fetch<SellerFileReview>(`admin/seller-files/${encodeURIComponent(id)}/decision`, { method: 'POST', body }),
+  removeSellerBadge: (userId: string, note: string) =>
+    v2Fetch<{ user_id: string; tier: number; verification_status: string }>(
+      `admin/sellers/${encodeURIComponent(userId)}/remove-badge`,
+      { method: 'POST', body: { note } },
+    ),
   moderateListing: (id: string, body: ModerateListingInputBody) =>
     v2Fetch<ListingModerationResult>(`admin/listings/${encodeURIComponent(id)}/moderate`, {
       method: 'POST',

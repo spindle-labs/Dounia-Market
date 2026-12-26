@@ -27,7 +27,7 @@ export type ListingSort = 'relevance' | 'newest' | 'price_asc' | 'price_desc'
 
 export type OtpChannel = 'email' | 'phone'
 
-export type OtpPurpose = 'login' | 'verify_email' | 'verify_phone'
+export type OtpPurpose = 'login' | 'register' | 'verify_email' | 'verify_phone'
 
 export type SellerSuborderNextStatus = 'preparing' | 'ready_for_pickup' | 'shipped'
 
@@ -162,6 +162,16 @@ export interface RegisterRequestBody {
   phone?: string
   password: string
   device_label?: string
+  /** What a registration code gave: the contact is then verified from the start. */
+  proof?: string
+  accept_terms?: boolean
+}
+
+export interface RegistrationProof {
+  proof?: string
+  expires_at?: string
+  /** The contact already has an account: the person is signed in. */
+  session?: SanitizedAuthResult
 }
 
 export interface LoginRequestBody {
@@ -353,45 +363,141 @@ export interface UpdateSellerMeRequestBody {
   country_code?: string
 }
 
-export interface UpgradeRequestBody {
-  requested_tier: 1 | 2
-  business_name?: string
-  bio?: string
-  city?: string
-  country_code?: string
-  tax_id?: string
+export type SellerFileKind = 'individual' | 'verified' | 'business'
+
+export type SellerFileStatus =
+  | 'draft'
+  | 'submitted'
+  | 'in_review'
+  | 'changes_requested'
+  | 'approved'
+  | 'rejected'
+  | 'withdrawn'
+  | 'revoked'
+
+export type SellerPaperKind = 'id_front' | 'id_back' | 'selfie' | 'trade_register' | 'tax_certificate'
+
+export type PaperReason = 'unreadable' | 'expired' | 'mismatch' | 'incomplete' | 'wrong_paper' | 'other'
+
+export interface SellerAnswers {
+  person: {
+    first_name: string
+    last_name: string
+    birth_date: string
+    phone: string
+    city: string
+    district: string
+  }
+  identity: { type: string; number: string; expires_on: string }
+  business: {
+    legal_name: string
+    legal_form: string
+    trade_register: string
+    tax_number: string
+    role: string
+    address: string
+  }
+  shop: { name: string; description: string; categories: string[] }
+  payout: { provider: string; phone: string; holder: string }
 }
 
-export interface PendingSeller {
-  user_id: string
-  display_name: string
-  email?: string
-  phone?: string
-  business_name?: string
-  city?: string
-  country_code: string
-  tax_id_masked?: string
-  tier: number
-  user_status: UserStatus
-  verification_status: SellerVerificationStatus
+export interface SellerPaper {
+  id: string
+  kind: SellerPaperKind
+  mime_type: string
+  size_bytes: number
+  status: 'received' | 'accepted' | 'refused'
+  reason: PaperReason | ''
+  /** False once the photo itself was deleted. */
+  kept: boolean
+  created_at: string
+}
+
+export interface SellerFile {
+  id: string
+  reference: string
+  kind: SellerFileKind
+  status: SellerFileStatus
+  answers: SellerAnswers
+  papers: SellerPaper[]
+  needed_papers: SellerPaperKind[]
+  /** What is still needed before it can be sent: "section.field" or "paper.kind". */
+  missing: string[]
+  /** What the reviewer asked to correct, written the same way. */
+  to_fix: string[]
+  note: string
+  events: { status: SellerFileStatus; note: string; created_at: string }[]
+  submitted_at?: string
+  decided_at?: string
+  created_at: string
   updated_at: string
 }
 
-export interface ListPendingSellersOutputBody {
-  sellers: PendingSeller[] | null
+export interface SellerDesk {
+  /** False when the server cannot keep papers safely: no file can be opened. */
+  available: boolean
+  /** An address or a number was proved with a code: needed before a verified or business file. */
+  contact_proved: boolean
+  selling: boolean
+  tier: number
+  verification_status: SellerVerificationStatus
+  rules_version: string
+  file?: SellerFile
 }
 
-export interface ReviewSellerInputBody {
-  decision: 'approve' | 'reject'
-  tier?: 1 | 2
+export type SellerFileQueue = 'waiting' | 'changes_requested' | 'approved' | 'rejected' | 'revoked'
+
+export interface SellerFileSummary {
+  id: string
+  reference: string
+  kind: SellerFileKind
+  status: SellerFileStatus
+  name: string
+  city: string
+  /** False when the server cannot decrypt it: name and city are then empty. */
+  readable: boolean
+  reviewer: string
+  submitted_at?: string
+  decided_at?: string
+}
+
+export interface SellerFileReview {
+  file: SellerFile
+  account: {
+    id: string
+    name: string
+    email: string
+    phone: string
+    email_verified: boolean
+    phone_verified: boolean
+    tier: number
+    listings: number
+    sales: number
+    reports: number
+    created_at: string
+  }
+  reviewer: string
+  /** The administrator reading it took this file and may decide. */
+  taken: boolean
+  /** The administrator reading it opened this file: somebody else must decide. */
+  mine: boolean
+  twins: {
+    what: 'identity' | 'trade_register' | 'tax_number' | 'payout'
+    user_id: string
+    name: string
+    account_status: string
+    file_id: string
+    reference: string
+    status: SellerFileStatus
+  }[]
+  past: { reference: string; kind: SellerFileKind; status: SellerFileStatus; note: string; decided_at?: string }[]
+}
+
+export interface SellerFileDecision {
+  outcome: 'approve' | 'request_changes' | 'reject'
+  papers?: { kind: SellerPaperKind; reason: PaperReason }[]
+  fields?: string[]
   note?: string
-}
-
-export interface SellerReviewResult {
-  user_id: string
-  tier: number
-  verification_status: SellerVerificationStatus
-  updated_at: string
 }
 
 // ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import {
   ReviewScaleIcon,
   ShipmentIcon,
   SmsMessageIcon,
+  StatusVerifiedSealIcon,
   WalletIcon,
 } from '@/components/icons'
 import { motion } from 'motion/react'
@@ -24,6 +25,7 @@ function NotificationIcon({ event, className }: { event: string; className: stri
   if (event === 'message.new') return <SmsMessageIcon {...props} />
   if (event.includes('dispute') || event === 'sale.refunded') return <ReviewScaleIcon {...props} />
   if (/^(refund|payout)\.|^admin\.pay/.test(event)) return <WalletIcon {...props} />
+  if (/^seller\.|^admin\.seller/.test(event)) return <StatusVerifiedSealIcon {...props} />
   return <ShipmentIcon {...props} />
 }
 

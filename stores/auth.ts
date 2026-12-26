@@ -5,7 +5,6 @@ import type {
   OTPSendResult,
   OtpSendRequestBody,
   OtpVerifyRequestBody,
-  RegisterRequestBody,
   SellerMeResponse,
   UpdateMeRequestBody,
   User,
@@ -35,7 +34,6 @@ interface AuthState {
   checkSession: (force?: boolean) => Promise<void>
   refreshSeller: () => Promise<SellerMeResponse | null>
   login: (input: LoginRequestBody) => Promise<AuthActionResult>
-  register: (input: RegisterRequestBody) => Promise<AuthActionResult>
   sendOtp: (input: OtpSendRequestBody) => Promise<{ success: boolean; data?: OTPSendResult; error?: string }>
   verifyOtp: (input: OtpVerifyRequestBody) => Promise<AuthActionResult>
   logout: () => Promise<void>
@@ -60,11 +58,6 @@ const SIGN_IN_ERRORS: Record<number, string> = {
   401: 'Identifiants incorrects.',
   403: "Ce compte n'est pas actif. Contactez le support.",
   429: "Trop d'essais. Réessayez dans 15 minutes.",
-}
-
-const REGISTER_ERRORS: Record<number, string> = {
-  409: 'Un compte existe déjà avec cet e-mail ou ce téléphone.',
-  429: 'Trop de demandes. Réessayez dans une minute.',
 }
 
 const CODE_ERRORS: Record<number, string> = {
@@ -164,20 +157,6 @@ export const useAuth = create<AuthState>((set, get) => ({
       return { success: true, user: res.user, roles: normalizeRoles(res.user) }
     } catch (err) {
       const message = authErrorMessage(err, SIGN_IN_ERRORS, 'Connexion impossible.')
-      set({ error: message })
-      return { success: false, error: message }
-    }
-  },
-
-  register: async (input) => {
-    set({ error: null })
-    try {
-      const res = await v2Auth.register(input)
-      set({ user: res.user, seller: null, status: 'authenticated', error: null })
-      await hydrateAuthenticatedSideEffects(get().refreshSeller)
-      return { success: true, user: res.user, roles: normalizeRoles(res.user) }
-    } catch (err) {
-      const message = authErrorMessage(err, REGISTER_ERRORS, 'Inscription impossible.')
       set({ error: message })
       return { success: false, error: message }
     }

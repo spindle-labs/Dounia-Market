@@ -10,7 +10,6 @@ import {
   PlusCircle,
   ArrowRight,
   TrendingUp,
-  ShieldAlert,
   Lock,
 } from '@/components/icons'
 import { useAuth } from '@/stores/auth'
@@ -130,7 +129,7 @@ export default function MerchantDashboardPage() {
         }
       />
 
-      {verificationStatus === 'unverified' && (
+      {(verificationStatus === 'unverified' || verificationStatus === 'rejected') && (
         <div className="rounded-2xl bg-[#F6F7F5] p-4 dark:bg-secondary/60">
           <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
@@ -142,41 +141,23 @@ export default function MerchantDashboardPage() {
               </p>
             </div>
             <Button asChild variant="outline" size="sm" className="shrink-0 text-xs">
-              <Link href="/vendeur/parametres">Demander une vérification</Link>
+              <Link href="/devenir-vendeur">Faire vérifier mon compte</Link>
             </Button>
           </div>
         </div>
       )}
 
       {verificationStatus === 'pending' && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-800 dark:text-amber-300">
-          <div className="flex flex-wrap items-start gap-3">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+        <div className="rounded-2xl bg-[#F6F7F5] p-4 dark:bg-secondary/60">
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">Vérification de votre compte vendeur en cours</p>
-              <p className="mt-1 text-xs leading-relaxed opacity-90">
-                Notre équipe examine votre dossier. Vous pouvez continuer à vendre.
+              <p className="text-sm font-semibold text-foreground">Votre dossier vendeur est chez nous</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Sa réponse arrivera dans vos notifications. Vous pouvez continuer à vendre.
               </p>
             </div>
-            <Button asChild variant="outline" size="sm" className="shrink-0 bg-card text-xs">
-              <Link href="/vendeur/parametres">Voir mon dossier</Link>
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {verificationStatus === 'rejected' && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-800 dark:text-rose-300">
-          <div className="flex flex-wrap items-start gap-3">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">Demande de vérification refusée</p>
-              <p className="mt-1 text-xs leading-relaxed opacity-90">
-                Mettez à jour vos informations commerciales ou votre identifiant fiscal pour soumettre une nouvelle demande.
-              </p>
-            </div>
-            <Button asChild variant="outline" size="sm" className="shrink-0 bg-card text-xs">
-              <Link href="/vendeur/parametres">Corriger mon dossier</Link>
+            <Button asChild variant="outline" size="sm" className="shrink-0 text-xs">
+              <Link href="/devenir-vendeur">Suivre mon dossier</Link>
             </Button>
           </div>
         </div>
