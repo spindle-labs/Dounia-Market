@@ -209,6 +209,7 @@ export default function MerchantOrderDetailPage() {
   }
 
   const addr = parseDeliveryAddress(suborder.delivery_address)
+  const phone = addr.phone || suborder.buyer_phone
   const items = suborder.items ?? []
   const cash = suborder.payment_provider === 'cod'
   const pickup = suborder.fulfillment_mode === 'pickup'
@@ -430,13 +431,16 @@ export default function MerchantOrderDetailPage() {
             </h3>
             <div className="space-y-2 text-xs text-muted-foreground">
               <p className="text-sm font-medium text-foreground">
-                {addr.recipientName || 'Acheteur Dounia Market'}
+                {addr.recipientName || suborder.buyer_name}
               </p>
-              {addr.phone && (
-                <p className="flex items-center gap-1.5">
-                  <Phone className="h-3.5 w-3.5 shrink-0" />
-                  <span>{addr.phone}</span>
-                </p>
+              {phone && (
+                <a
+                  href={`tel:${phone.replace(/[^\d+]/g, '')}`}
+                  className="flex min-h-10 items-center gap-1.5 text-sm font-medium tabular-nums text-foreground hover:text-primary md:min-h-0"
+                >
+                  <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {phone}
+                </a>
               )}
               {(addr.line || addr.city || addr.district) && (
                 <p className="flex items-start gap-1.5">
