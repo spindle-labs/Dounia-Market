@@ -116,6 +116,7 @@ const MESSAGES: Array<[pattern: RegExp, french: string | ((match: RegExpMatchArr
   [/email or phone is required/, 'Indiquez une adresse e-mail ou un numéro de téléphone.'],
   [/verification code/, 'Code incorrect ou expiré.'],
   [/invalid email/, "L'adresse e-mail est invalide."],
+  [/start with its country code/, "Commencez le numéro par l'indicatif du pays, par exemple +237."],
   [/phone number|invalid phone/, 'Le numéro de téléphone est invalide.'],
   [/code could not be sent/, "Le code n'a pas pu être envoyé. Réessayez."],
   [/sign in (again|to verify)|session was closed/, 'Reconnectez-vous pour continuer.'],
