@@ -41,7 +41,7 @@ export type ReviewRole = 'buyer_to_seller' | 'seller_to_buyer' | (string & {})
 
 export type MessageKind = 'text' | 'image' | 'offer' | 'system' | (string & {})
 
-export type OfferStatus = 'pending' | 'accepted' | 'declined' | 'countered' | 'expired' | 'withdrawn' | (string & {})
+export type OfferStatus = 'pending' | 'accepted' | 'declined' | 'countered' | 'expired' | 'consumed' | (string & {})
 
 export type OrderStatus =
   | 'pending_payment'
@@ -441,6 +441,8 @@ export interface ListingMedia {
   listing_id: string
   storage_key: string
   public_url: string
+  /** A light copy for lists. Missing when the photo is already light. */
+  thumbnail_url?: string
   mime_type: string
   size_bytes: number
   sort_order: number
@@ -604,8 +606,11 @@ export interface CartItemView {
   variant_id?: string
   variant_label?: string
   seller_id: string
+  seller_name: string
   store_id: string
   title: string
+  slug: string
+  photo_url?: string
   currency: CurrencyCode
   list_price_minor: number
   unit_price_minor: number
@@ -857,6 +862,9 @@ export interface ReturnRequestBody {
 export interface SellerSuborderView extends Suborder {
   order_reference: string
   buyer_id: string
+  buyer_name: string
+  /** Only on a pickup order under way. */
+  buyer_phone?: string
   fulfillment_mode: FulfillmentMode
   payment_provider: string
   delivery_address: unknown
@@ -1015,10 +1023,20 @@ export interface ListPayoutsOutputBody {
 // Chat, Offers & Realtime SSE Events
 // ---------------------------------------------------------------------------
 
+export interface Person {
+  id: string
+  display_name: string
+  avatar_url?: string
+}
+
 export interface Conversation {
   id: string
   listing_id: string
   listing_title?: string
+  listing_photo_url?: string
+  /** The person the signed-in user is talking to. */
+  other?: Person
+  last_message?: Message
   buyer_id: string
   seller_id: string
   buyer_unread_count: number
@@ -1044,6 +1062,8 @@ export interface Message {
   body: string
   media_url?: string
   offer_id?: string
+  /** The offer as it is now, not as it was when the message was sent. */
+  offer?: Offer
   redacted: boolean
   created_at: string
 }
@@ -1195,6 +1215,8 @@ export interface FavoriteItem {
   listing_id: string
   title: string
   slug: string
+  seller_name: string
+  photo_url?: string
   price_minor: number
   currency: CurrencyCode
   status: ListingStatus

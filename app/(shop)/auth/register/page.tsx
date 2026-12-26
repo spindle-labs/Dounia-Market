@@ -162,9 +162,13 @@ function RegisterInner() {
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+235 66 00 00 00"
+                    placeholder="66 00 00 00"
                     autoComplete="tel"
+                    aria-describedby="reg-phone-help"
                   />
+                  <p id="reg-phone-help" className="text-xs text-muted-foreground">
+                    Hors du Tchad, commencez par l'indicatif du pays, par exemple +237.
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="reg-password">Mot de passe</Label>

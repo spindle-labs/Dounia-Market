@@ -88,9 +88,9 @@ export default function MerchantOrdersPage() {
         sub.order_reference.toLowerCase().includes(q) ||
         sub.id.toLowerCase().includes(q) ||
         (sub.tracking_code || '').toLowerCase().includes(q) ||
-        addr.recipientName.toLowerCase().includes(q) ||
+        (addr.recipientName || sub.buyer_name).toLowerCase().includes(q) ||
         addr.city.toLowerCase().includes(q) ||
-        addr.phone.toLowerCase().includes(q)
+        (addr.phone || sub.buyer_phone || '').toLowerCase().includes(q)
       )
     })
   }, [orders, search])
@@ -215,13 +215,11 @@ export default function MerchantOrdersPage() {
                       </td>
                       <td className="order-3 min-w-0 md:px-5 md:py-3.5">
                         <p className="text-xs font-medium text-foreground">
-                          {addr.recipientName || FULFILLMENT_LABELS[sub.fulfillment_mode] || sub.fulfillment_mode}
+                          {addr.recipientName || sub.buyer_name}
                         </p>
-                        {addr.recipientName && (
-                          <p className="text-xs text-muted-foreground">
-                            {addr.city || FULFILLMENT_LABELS[sub.fulfillment_mode] || '-'}
-                          </p>
-                        )}
+                        <p className="text-xs text-muted-foreground">
+                          {addr.city || FULFILLMENT_LABELS[sub.fulfillment_mode] || sub.fulfillment_mode}
+                        </p>
                       </td>
                       <td className="order-4 text-right md:px-5 md:py-3.5 md:text-left">
                         <p className="font-semibold text-foreground tabular-nums">

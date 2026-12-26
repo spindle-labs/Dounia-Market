@@ -1,19 +1,20 @@
 'use client'
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
   ArrowLeft,
   Ban,
   Check,
-  CheckCircle2,
   Flag,
   Handshake,
   Loader2,
   MessageSquare,
   Send,
   ShieldAlert,
+  ShoppingBag,
   ShoppingCart,
   Wifi,
   WifiOff,
@@ -21,20 +22,20 @@ import {
 } from '@/components/icons'
 import { toast } from 'sonner'
 import { v2Chat, v2Catalog, v2Trust } from '@/lib/v2/client'
-import { formatMinor, parseMajorToMinor } from '@/lib/v2/money'
+import { CURRENCY_META, formatMinor, parseMajorToMinor } from '@/lib/v2/money'
 import type {
   Conversation,
   CurrencyCode,
   ListingDetail,
   Message,
   Offer,
+  OfferActionResult,
 } from '@/lib/v2/types'
 import { useAuth } from '@/stores/auth'
 import { useCart } from '@/stores/cart'
 import { useNotifications } from '@/stores/notifications'
 import { SiteHeader } from '@/components/shop/site-header'
 import { formatDateFr, formatTimeFr } from '@/components/shop/v2-labels'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -64,29 +65,49 @@ function dedupeMessages(list: Message[]): Message[] {
   return sortAsc(Array.from(seen.values()))
 }
 
-function inferOfferStateFromMessages(messages: Message[]): Record<string, 'pending' | 'accepted' | 'declined' | 'superseded'> {
-  const state: Record<string, 'pending' | 'accepted' | 'declined' | 'superseded'> = {}
-  const ordered = sortAsc(messages)
-  let acceptedSeen = false
-  for (const m of ordered) {
-    if (!m.offer_id) continue
-    const body = m.body.toLowerCase()
-    if (body.startsWith('offer accepted')) {
-      state[m.offer_id] = 'accepted'
-      acceptedSeen = true
-    } else if (body.startsWith('offer declined')) {
-      state[m.offer_id] = 'declined'
-    } else {
-      state[m.offer_id] = 'pending'
-    }
+/** On a phone the list comes alone: opening a conversation there would mark it as read unseen. */
+function firstShown(list: Conversation[], asked: string | null): string | null {
+  if (list.some((c) => c.id === asked)) return asked
+  return window.matchMedia('(min-width: 1024px)').matches ? (list[0]?.id ?? null) : null
+}
+
+const OFFER_STATES: Record<string, string> = {
+  pending: 'En attente',
+  countered: 'Contre-offre faite',
+  accepted: 'Acceptée',
+  declined: 'Refusée',
+  expired: 'Plus valable',
+  consumed: 'Commandée',
+}
+
+function offerPrice(offer: Offer): string {
+  const price = formatMinor(offer.amount_minor, offer.currency)
+  return offer.qty > 1 ? `${price} × ${offer.qty}` : price
+}
+
+/** An offer appears twice in a conversation: when it is made, then when the other person answers it. */
+function isAnswer(msg: Message, offer: Offer): boolean {
+  return msg.sender_id !== offer.proposer_id
+}
+
+function messageText(msg: Message): string {
+  return msg.body.replaceAll('[redacted]', '•••') || 'Photo'
+}
+
+function previewText(msg: Message, mine: boolean): string {
+  const { offer } = msg
+  if (offer && isAnswer(msg, offer)) {
+    return `${offer.accepted_at ? 'Offre acceptée' : 'Offre refusée'} : ${offerPrice(offer)}`
   }
-  // If any offer was accepted in this conversation, mark older pending offers superseded.
-  if (acceptedSeen) {
-    for (const [offerId, st] of Object.entries(state)) {
-      if (st === 'pending') state[offerId] = 'superseded'
-    }
-  }
-  return state
+  if (offer) return `${mine ? 'Vous : offre' : 'Offre'} à ${offerPrice(offer)}`
+  return `${mine ? 'Vous : ' : ''}${messageText(msg)}`
+}
+
+/** The time today, the day before that. */
+function shortDate(value: string): string {
+  const date = new Date(value)
+  if (date.toDateString() === new Date().toDateString()) return formatTimeFr(value)
+  return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(date)
 }
 
 function MessagesContent() {
@@ -99,6 +120,7 @@ function MessagesContent() {
   const sseConnected = useNotifications((s) => s.connected)
   const refreshNotifications = useNotifications((s) => s.refresh)
   const addCartItem = useCart((s) => s.addItem)
+  const setCartQty = useCart((s) => s.setQty)
   const refreshCart = useCart((s) => s.refresh)
 
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -111,7 +133,6 @@ function MessagesContent() {
   const [hasMore, setHasMore] = useState(false)
   const [nextBefore, setNextBefore] = useState<string | undefined>(undefined)
   const [rawListing, setListing] = useState<ListingDetail | null>(null)
-  const [offersById, setOffersById] = useState<Record<string, Offer>>({})
 
   const messages = useMemo(
     () => (activeId && loadedConvId === activeId ? rawMessages : []),
@@ -128,7 +149,7 @@ function MessagesContent() {
   const [makingOffer, setMakingOffer] = useState(false)
 
   // Counter offer dialog
-  const [counterTargetOfferId, setCounterTargetOfferId] = useState<string | null>(null)
+  const [counterTarget, setCounterTarget] = useState<Offer | null>(null)
   const [counterAmount, setCounterAmount] = useState('')
   const [counterQty, setCounterQty] = useState(1)
   const [offerActionLoading, setOfferActionLoading] = useState<string | null>(null)
@@ -165,8 +186,7 @@ function MessagesContent() {
       setConversations(list)
       setActiveId((current) => {
         if (current && list.some((c) => c.id === current)) return current
-        if (initialConvId && list.some((c) => c.id === initialConvId)) return initialConvId
-        return list[0]?.id ?? null
+        return firstShown(list, initialConvId)
       })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Chargement des conversations impossible.')
@@ -186,8 +206,7 @@ function MessagesContent() {
         setConversations(list)
         setActiveId((current) => {
           if (current && list.some((c) => c.id === current)) return current
-          if (initialConvId && list.some((c) => c.id === initialConvId)) return initialConvId
-          return list[0]?.id ?? null
+          return firstShown(list, initialConvId)
         })
       })
       .catch((err) => {
@@ -202,6 +221,22 @@ function MessagesContent() {
       active = false
     }
   }, [authStatus, initialConvId])
+
+  /** Reads the latest messages again: one answer can change the state of several offers. */
+  const refreshMessages = useCallback(async (convId: string) => {
+    try {
+      const page = await v2Chat.listMessages(convId, { limit: 50 })
+      if (activeIdRef.current !== convId) return
+      setMessages((prev) =>
+        dedupeMessages([
+          ...prev.filter((m) => m.conversation_id === convId),
+          ...(page.messages ?? []),
+        ]),
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Chargement des messages impossible.')
+    }
+  }, [])
 
   // Load messages when active conversation changes.
   useEffect(() => {
@@ -271,17 +306,13 @@ function MessagesContent() {
       if (lastHandledEventRef.current === key) return
       lastHandledEventRef.current = key
 
-      if (evt.offer) {
-        const incomingOffer = evt.offer
-        setOffersById((prev) => ({ ...prev, [incomingOffer.id]: incomingOffer }))
-      }
-
       const convId =
         evt.conversation_id || evt.message?.conversation_id || evt.offer?.conversation_id
 
       if (convId && convId === activeIdRef.current && evt.message) {
-        const incomingMsg = evt.message
+        const incomingMsg = { ...evt.message, offer: evt.offer }
         setMessages((prev) => dedupeMessages([...prev, incomingMsg]))
+        if (evt.offer) void refreshMessages(convId)
         v2Chat.markRead(convId).then(refreshNotifications, () => {})
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 40)
       }
@@ -291,7 +322,20 @@ function MessagesContent() {
       }
     })
     return unsubscribe
-  }, [loadConversations, refreshNotifications])
+  }, [loadConversations, refreshMessages, refreshNotifications])
+
+  function showOffer({ offer, message }: OfferActionResult) {
+    setMessages((prev) => dedupeMessages([...prev, { ...message, offer }]))
+    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 40)
+    void refreshMessages(offer.conversation_id)
+    void loadConversations()
+  }
+
+  /** A refusal means that the offer changed meanwhile: show what it is now. */
+  function offerFailed(err: unknown, fallback: string) {
+    toast.error(err instanceof Error ? err.message : fallback)
+    if (activeId) void refreshMessages(activeId)
+  }
 
   async function loadOlderMessages() {
     if (!activeId || !nextBefore) return
@@ -346,19 +390,17 @@ function MessagesContent() {
 
     setMakingOffer(true)
     try {
-      const res = await v2Chat.makeOffer(activeId, {
-        amount_minor: amountMinor,
-        currency,
-        qty: Math.max(1, offerQty),
-      })
-      setOffersById((prev) => ({ ...prev, [res.offer.id]: res.offer }))
-      setMessages((prev) => dedupeMessages([...prev, res.message]))
+      showOffer(
+        await v2Chat.makeOffer(activeId, {
+          amount_minor: amountMinor,
+          currency,
+          qty: Math.max(1, offerQty),
+        }),
+      )
       setOfferAmount('')
       toast.success('Offre envoyée')
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 40)
-      void loadConversations()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Envoi de l'offre impossible.")
+      offerFailed(err, "Envoi de l'offre impossible.")
     } finally {
       setMakingOffer(false)
     }
@@ -367,14 +409,15 @@ function MessagesContent() {
   async function handleAcceptOffer(offerId: string) {
     setOfferActionLoading(offerId)
     try {
-      const res = await v2Chat.acceptOffer(offerId)
-      setOffersById((prev) => ({ ...prev, [res.offer.id]: res.offer }))
-      setMessages((prev) => dedupeMessages([...prev, res.message]))
-      toast.success("Offre acceptée. L'article est dans votre panier au prix négocié.")
+      showOffer(await v2Chat.acceptOffer(offerId))
+      toast.success(
+        isBuyerInActiveConv
+          ? 'Offre acceptée. Vous pouvez commander à ce prix.'
+          : "Offre acceptée. L'acheteur peut commander à ce prix.",
+      )
       void refreshCart()
-      void loadConversations()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Impossible d'accepter l'offre.")
+      offerFailed(err, "Impossible d'accepter l'offre.")
     } finally {
       setOfferActionLoading(null)
     }
@@ -383,13 +426,10 @@ function MessagesContent() {
   async function handleDeclineOffer(offerId: string) {
     setOfferActionLoading(offerId)
     try {
-      const res = await v2Chat.declineOffer(offerId)
-      setOffersById((prev) => ({ ...prev, [res.offer.id]: res.offer }))
-      setMessages((prev) => dedupeMessages([...prev, res.message]))
+      showOffer(await v2Chat.declineOffer(offerId))
       toast.success('Offre refusée')
-      void loadConversations()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Impossible de refuser.')
+      offerFailed(err, 'Impossible de refuser.')
     } finally {
       setOfferActionLoading(null)
     }
@@ -397,9 +437,8 @@ function MessagesContent() {
 
   async function handleCounterSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!counterTargetOfferId || !counterAmount.trim()) return
-    const existingOffer = offersById[counterTargetOfferId]
-    const currency: CurrencyCode = existingOffer?.currency ?? listing?.currency ?? 'XAF'
+    if (!counterTarget || !counterAmount.trim()) return
+    const { currency } = counterTarget
     let amountMinor: number
     try {
       amountMinor = parseMajorToMinor(counterAmount, currency)
@@ -412,36 +451,44 @@ function MessagesContent() {
       return
     }
 
-    setOfferActionLoading(counterTargetOfferId)
+    setOfferActionLoading(counterTarget.id)
     try {
-      const res = await v2Chat.counterOffer(counterTargetOfferId, {
-        amount_minor: amountMinor,
-        currency,
-        qty: Math.max(1, counterQty),
-      })
-      setOffersById((prev) => ({ ...prev, [res.offer.id]: res.offer }))
-      setMessages((prev) => dedupeMessages([...prev, res.message]))
-      setCounterTargetOfferId(null)
+      showOffer(
+        await v2Chat.counterOffer(counterTarget.id, {
+          amount_minor: amountMinor,
+          currency,
+          qty: Math.max(1, counterQty),
+        }),
+      )
+      setCounterTarget(null)
       setCounterAmount('')
       toast.success('Contre-offre envoyée')
-      void loadConversations()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Contre-offre impossible.')
+      offerFailed(err, 'Contre-offre impossible.')
     } finally {
       setOfferActionLoading(null)
     }
   }
 
-  async function handleProceedWithAcceptedOffer(qtyOverride?: number) {
+  function goToCheckout(offer: Offer) {
+    if (useCart.getState().items.some((i) => i.offerId === offer.id)) {
+      router.push('/checkout')
+      return
+    }
+    toast.error("Le prix négocié ne s'applique plus. Vérifiez votre panier avant de commander.")
+    router.push('/panier')
+  }
+
+  async function handleProceedWithAcceptedOffer(offer: Offer) {
     if (!activeConv) return
     setCheckoutBusy(true)
     try {
-      const alreadyInCart = useCart
-        .getState()
-        .items.some((i) => i.listingId === activeConv.listing_id)
-      if (alreadyInCart) {
-        await refreshCart()
-        router.push('/checkout')
+      const line = useCart.getState().items.find((i) => i.listingId === activeConv.listing_id)
+      if (line) {
+        // The agreed price holds for the agreed quantity.
+        if (line.qty > offer.qty) await setCartQty(line, offer.qty)
+        else await refreshCart()
+        goToCheckout(offer)
         return
       }
       if (listing?.variants?.length) {
@@ -449,24 +496,24 @@ function MessagesContent() {
         router.push(`/produit/${encodeURIComponent(listing.slug || listing.id)}`)
         return
       }
-      const itemQty = Math.max(1, qtyOverride ?? 1)
       await addCartItem(
         {
           listingId: activeConv.listing_id,
           sellerId: activeConv.seller_id,
+          sellerName: activeConv.other?.display_name,
           storeId: listing?.store_id,
           title: listing?.title || activeConv.listing_title || 'Annonce',
           slug: listing?.slug,
-          thumbnail: listing?.media?.[0]?.public_url,
+          thumbnail: activeConv.listing_photo_url,
           currency: listing?.currency ?? 'XAF',
           listPriceMinor: listing?.price_minor ?? 0,
           unitPriceMinor: listing?.price_minor ?? 0,
           stockQty: listing?.stock_qty,
           listingStatus: listing?.status,
         },
-        itemQty,
+        offer.qty,
       )
-      router.push('/checkout')
+      goToCheckout(offer)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Ajout au panier impossible.')
     } finally {
@@ -479,7 +526,7 @@ function MessagesContent() {
     const otherId = activeConv.buyer_id === user.id ? activeConv.seller_id : activeConv.buyer_id
     try {
       await v2Trust.blockUser(otherId)
-      toast.success('Utilisateur bloque')
+      toast.success('Personne bloquée. Vous ne pouvez plus échanger.')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Action impossible.')
     }
@@ -496,7 +543,7 @@ function MessagesContent() {
         reason: 'abuse',
         details: reportDetails.trim() || undefined,
       })
-      toast.success('Message signale')
+      toast.success('Message signalé')
       setReportTargetMsg(null)
       setReportDetails('')
     } catch (err) {
@@ -506,24 +553,13 @@ function MessagesContent() {
     }
   }
 
-  const inferredStates = useMemo(() => inferOfferStateFromMessages(messages), [messages])
-  const latestOfferMsgByOfferId = useMemo(() => {
-    const map: Record<string, Message> = {}
-    for (const m of messages) {
-      if (m.offer_id) map[m.offer_id] = m
-    }
-    return map
-  }, [messages])
-
-  const hasAcceptedOffer = useMemo(() => {
-    if (Object.values(inferredStates).includes('accepted')) return true
-    return Object.values(offersById).some(
-      (o) => o.conversation_id === activeId && o.status === 'accepted',
-    )
-  }, [inferredStates, offersById, activeId])
-
+  const acceptedOffer = useMemo(
+    () => messages.find((m) => m.offer?.status === 'accepted')?.offer,
+    [messages],
+  )
   const isBuyerInActiveConv = Boolean(user && activeConv && activeConv.buyer_id === user.id)
-  const currency: CurrencyCode = listing?.currency ?? 'XAF'
+  const otherName = activeConv?.other?.display_name ?? ''
+  const currencyLabel = CURRENCY_META[listing?.currency ?? 'XAF'].label
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background">
@@ -554,7 +590,7 @@ function MessagesContent() {
           </span>
         </div>
 
-        <div className="grid min-h-[600px] flex-1 overflow-hidden rounded-2xl border border-border bg-card shadow-soft lg:grid-cols-[320px_1fr]">
+        <div className="grid min-h-[600px] flex-1 grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-border bg-card shadow-soft lg:grid-cols-[320px_minmax(0,1fr)]">
           {/* Conversations List */}
           <aside
             className={cn(
@@ -588,36 +624,53 @@ function MessagesContent() {
                 <ul className="divide-y divide-border">
                   {conversations.map((conv) => {
                     const active = conv.id === activeId
-                    const isBuyer = user?.id === conv.buyer_id
+                    const last = conv.last_message
+                    const unread = conv.unread_count > 0 && !active
                     return (
                       <li key={conv.id}>
                         <button
                           type="button"
+                          aria-current={active ? 'true' : undefined}
                           onClick={() => {
                             setActiveId(conv.id)
                             setMobileShowThread(true)
                           }}
                           className={cn(
-                            'flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-secondary/50',
+                            'flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary/50',
                             active && 'bg-primary/5',
                           )}
                         >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold text-foreground">
-                              {conv.listing_title || 'Conversation'}
-                            </p>
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              {isBuyer ? 'Achat en cours' : 'Vente en cours'}
-                              {conv.last_message_at
-                                ? ` - ${formatDateFr(conv.last_message_at)}`
-                                : ''}
-                            </p>
-                          </div>
-                          {conv.unread_count > 0 && (
-                            <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-accent px-1.5 text-[10px] font-bold text-accent-foreground tabular-nums">
-                              {conv.unread_count}
+                          <ListingThumb src={conv.listing_photo_url} className="h-14 w-14" />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-baseline justify-between gap-3">
+                              <span className="truncate text-sm font-semibold text-foreground">
+                                {conv.other?.display_name || conv.listing_title}
+                              </span>
+                              {conv.last_message_at && (
+                                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                  {shortDate(conv.last_message_at)}
+                                </span>
+                              )}
                             </span>
-                          )}
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {conv.listing_title}
+                            </span>
+                            <span className="mt-0.5 flex items-center justify-between gap-3">
+                              <span
+                                className={cn(
+                                  'truncate text-sm',
+                                  unread ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                                )}
+                              >
+                                {last ? previewText(last, last.sender_id === user?.id) : 'Aucun message'}
+                              </span>
+                              {unread && (
+                                <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-bold text-accent-foreground tabular-nums">
+                                  {conv.unread_count}
+                                </span>
+                              )}
+                            </span>
+                          </span>
                         </button>
                       </li>
                     )
@@ -642,7 +695,7 @@ function MessagesContent() {
             ) : (
               <>
                 {/* Thread Header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <Button
                       type="button"
@@ -654,45 +707,33 @@ function MessagesContent() {
                     >
                       <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     </Button>
+                    <ListingThumb src={activeConv.listing_photo_url} className="h-11 w-11" />
                     <div className="min-w-0">
+                      <h2 className="truncate font-semibold leading-tight">{otherName}</h2>
                       <Link
                         href={`/produit/${encodeURIComponent(listing?.slug || activeConv.listing_id)}`}
-                        className="block truncate text-sm font-semibold hover:text-primary"
+                        className="block truncate text-xs text-muted-foreground hover:text-primary"
                       >
                         {listing?.title || activeConv.listing_title || 'Annonce'}
+                        {listing && (
+                          <span className="tabular-nums">
+                            {' · '}
+                            {formatMinor(listing.price_minor, listing.currency)}
+                          </span>
+                        )}
                       </Link>
-                      {listing && (
-                        <p className="text-xs text-muted-foreground tabular-nums">
-                          Prix affiche: {formatMinor(listing.price_minor, listing.currency)} -{' '}
-                          {listing.city}
-                        </p>
-                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {hasAcceptedOffer && isBuyerInActiveConv && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={checkoutBusy}
-                        onClick={() => handleProceedWithAcceptedOffer(1)}
-                        className="bg-accent text-accent-foreground hover:bg-accent/90"
-                      >
-                        <ShoppingCart className="h-3.5 w-3.5" aria-hidden="true" />
-                        Passer commande
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Bloquer cet utilisateur"
-                      title="Bloquer cet utilisateur"
-                      onClick={handleBlockUser}
-                    >
-                      <Ban className="h-4 w-4 text-muted-foreground hover:text-destructive" aria-hidden="true" />
-                    </Button>
-                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Bloquer ${otherName}`}
+                    title={`Bloquer ${otherName}`}
+                    onClick={handleBlockUser}
+                  >
+                    <Ban className="h-4 w-4 text-muted-foreground hover:text-destructive" aria-hidden="true" />
+                  </Button>
                 </div>
 
                 {/* Messages stream */}
@@ -700,7 +741,7 @@ function MessagesContent() {
                   {hasMore && (
                     <div className="flex justify-center">
                       <Button variant="outline" size="sm" onClick={loadOlderMessages}>
-                        Charger les messages precedents
+                        Charger les messages précédents
                       </Button>
                     </div>
                   )}
@@ -712,23 +753,24 @@ function MessagesContent() {
                     </div>
                   ) : messages.length === 0 ? (
                     <p className="py-12 text-center text-sm text-muted-foreground">
-                      Demarrez la discussion ou proposez une offre ci-dessous.
+                      Écrivez le premier message ou proposez un prix.
                     </p>
                   ) : (
                     messages.map((msg) => {
                       const mine = Boolean(user && msg.sender_id === user.id)
-                      const isOffer = msg.kind === 'offer' && msg.offer_id
-                      const knownOffer = msg.offer_id ? offersById[msg.offer_id] : undefined
-                      const inferred = msg.offer_id ? inferredStates[msg.offer_id] : undefined
-                      const status = knownOffer?.status ?? inferred ?? 'pending'
-                      const isLatestForOffer =
-                        msg.offer_id ? latestOfferMsgByOfferId[msg.offer_id]?.id === msg.id : false
-                      const canRespond =
-                        isOffer &&
-                        isLatestForOffer &&
-                        status === 'pending' &&
-                        !mine &&
-                        !hasAcceptedOffer
+                      const { offer } = msg
+                      if (offer && isAnswer(msg, offer)) {
+                        return (
+                          <p key={msg.id} className="py-2 text-center text-sm text-muted-foreground">
+                            {mine ? 'Vous avez' : `${otherName} a`}{' '}
+                            {offer.accepted_at ? 'accepté' : 'refusé'} l'offre à{' '}
+                            <span className="font-semibold text-foreground tabular-nums">
+                              {offerPrice(offer)}
+                            </span>
+                          </p>
+                        )
+                      }
+                      const canRespond = offer?.status === 'pending' && !mine && !acceptedOffer
 
                       return (
                         <div
@@ -741,48 +783,49 @@ function MessagesContent() {
                           <div
                             className={cn(
                               'max-w-[85%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[70%]',
-                              isOffer
+                              offer
                                 ? 'border border-primary/25 bg-primary/5 text-foreground'
                                 : mine
                                   ? 'bg-primary text-primary-foreground'
                                   : 'bg-secondary text-foreground',
                             )}
                           >
-                            {isOffer ? (
-                              <div className="space-y-2">
-                                <div className="flex items-center justify-between gap-3">
-                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
-                                    <Handshake className="h-3.5 w-3.5" aria-hidden="true" />
-                                    Offre de prix
+                            {offer ? (
+                              <div className="space-y-2.5">
+                                <div className="flex items-baseline justify-between gap-6">
+                                  <span className="text-xs text-muted-foreground">
+                                    {offer.parent_offer_id ? 'Contre-offre' : 'Offre de prix'}
                                   </span>
-                                  <Badge
-                                    variant="outline"
+                                  <span
                                     className={cn(
-                                      'text-[10px]',
-                                      status === 'accepted' &&
-                                        'border-emerald-500/30 bg-emerald-500/10 text-emerald-700',
-                                      status === 'declined' &&
-                                        'border-destructive/30 bg-destructive/10 text-destructive',
+                                      'text-xs font-medium',
+                                      offer.status === 'accepted' || offer.status === 'consumed'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : offer.status === 'declined'
+                                          ? 'text-destructive'
+                                          : 'text-muted-foreground',
                                     )}
                                   >
-                                    {status === 'accepted'
-                                      ? 'Acceptée'
-                                      : status === 'declined'
-                                        ? 'Refusée'
-                                        : status === 'superseded'
-                                          ? 'Remplacée'
-                                          : 'En attente'}
-                                  </Badge>
+                                    {OFFER_STATES[offer.status] ?? offer.status}
+                                  </span>
                                 </div>
-                                <p className="font-semibold tabular-nums">{msg.body}</p>
+                                <p
+                                  className={cn(
+                                    'font-display text-xl font-bold tabular-nums',
+                                    (offer.status === 'expired' || offer.status === 'countered') &&
+                                      'text-muted-foreground',
+                                  )}
+                                >
+                                  {offerPrice(offer)}
+                                </p>
 
-                                {canRespond && msg.offer_id && (
-                                  <div className="flex flex-wrap gap-2 pt-1">
+                                {canRespond && (
+                                  <div className="flex flex-wrap gap-2">
                                     <Button
                                       type="button"
                                       size="sm"
-                                      disabled={offerActionLoading === msg.offer_id}
-                                      onClick={() => handleAcceptOffer(msg.offer_id!)}
+                                      disabled={offerActionLoading === offer.id}
+                                      onClick={() => handleAcceptOffer(offer.id)}
                                     >
                                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
                                       Accepter
@@ -791,11 +834,11 @@ function MessagesContent() {
                                       type="button"
                                       size="sm"
                                       variant="outline"
-                                      disabled={offerActionLoading === msg.offer_id}
+                                      disabled={offerActionLoading === offer.id}
                                       onClick={() => {
-                                        setCounterTargetOfferId(msg.offer_id!)
+                                        setCounterTarget(offer)
                                         setCounterAmount('')
-                                        setCounterQty(knownOffer?.qty ?? 1)
+                                        setCounterQty(offer.qty)
                                       }}
                                     >
                                       Contre-offre
@@ -805,38 +848,23 @@ function MessagesContent() {
                                       size="sm"
                                       variant="ghost"
                                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                      disabled={offerActionLoading === msg.offer_id}
-                                      onClick={() => handleDeclineOffer(msg.offer_id!)}
+                                      disabled={offerActionLoading === offer.id}
+                                      onClick={() => handleDeclineOffer(offer.id)}
                                     >
                                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                                       Refuser
                                     </Button>
                                   </div>
                                 )}
-
-                                {status === 'accepted' && isBuyerInActiveConv && isLatestForOffer && (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={checkoutBusy}
-                                    onClick={() =>
-                                      handleProceedWithAcceptedOffer(knownOffer?.qty ?? 1)
-                                    }
-                                    className="bg-accent text-accent-foreground hover:bg-accent/90"
-                                  >
-                                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                    Commander à ce prix
-                                  </Button>
-                                )}
                               </div>
                             ) : (
-                              <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                              <p className="whitespace-pre-wrap break-words">{messageText(msg)}</p>
                             )}
 
                             {msg.redacted && (
-                              <p className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
-                                <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                [redacted] Coordonnee masquee pour votre protection
+                              <p className="mt-1.5 flex items-center gap-1.5 text-xs opacity-80">
+                                <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                Coordonnées masquées jusqu'à la commande
                               </p>
                             )}
                           </div>
@@ -861,14 +889,42 @@ function MessagesContent() {
                 </div>
 
                 {/* Offer negotiation bar */}
-                {!hasAcceptedOffer && (
+                {acceptedOffer ? (
+                  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-border bg-secondary/25 px-4 py-3">
+                    <p className="text-sm text-muted-foreground">
+                      Prix accepté{' '}
+                      <span className="whitespace-nowrap text-base font-semibold text-foreground tabular-nums">
+                        {offerPrice(acceptedOffer)}
+                      </span>
+                      <span className="block text-xs">
+                        {isBuyerInActiveConv ? 'Commandez' : "L'acheteur peut commander"} avant le{' '}
+                        {formatDateFr(acceptedOffer.expires_at, true)}
+                      </span>
+                    </p>
+                    {isBuyerInActiveConv && (
+                      <Button
+                        type="button"
+                        disabled={checkoutBusy}
+                        onClick={() => handleProceedWithAcceptedOffer(acceptedOffer)}
+                        className="w-full bg-accent text-accent-foreground hover:bg-accent/90 sm:w-auto"
+                      >
+                        {checkoutBusy ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        Commander à ce prix
+                      </Button>
+                    )}
+                  </div>
+                ) : (
                   <form
                     onSubmit={handleMakeOffer}
                     className="flex flex-wrap items-end gap-2 border-t border-border bg-secondary/25 px-4 py-3"
                   >
                     <div className="min-w-[140px] flex-1 space-y-1">
                       <Label htmlFor="make-offer-amount" className="text-[11px] text-muted-foreground">
-                        Proposer une offre ({currency})
+                        Proposer un prix ({currencyLabel})
                       </Label>
                       <Input
                         id="make-offer-amount"
@@ -876,14 +932,14 @@ function MessagesContent() {
                         value={offerAmount}
                         onChange={(e) => setOfferAmount(e.target.value)}
                         placeholder={
-                          listing ? `Ex: ${listing.price_minor}` : 'Montant unitaire'
+                          listing ? `Ex : ${listing.price_minor}` : 'Prix d’un article'
                         }
                         className="h-9 bg-card"
                       />
                     </div>
                     <div className="w-20 space-y-1">
                       <Label htmlFor="make-offer-qty" className="text-[11px] text-muted-foreground">
-                        Qte
+                        Quantité
                       </Label>
                       <Input
                         id="make-offer-qty"
@@ -940,20 +996,20 @@ function MessagesContent() {
 
       {/* Counter Offer Dialog */}
       <Dialog
-        open={counterTargetOfferId !== null}
-        onOpenChange={(o) => !o && setCounterTargetOfferId(null)}
+        open={counterTarget !== null}
+        onOpenChange={(o) => !o && setCounterTarget(null)}
       >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Envoyer une contre-offre</DialogTitle>
             <DialogDescription>
-              Proposez un nouveau montant unitaire ({currency}) pour cette négociation.
+              Proposez un autre prix{counterTarget && ` que ${offerPrice(counterTarget)}`}.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCounterSubmit} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
               <div className="space-y-1.5">
-                <Label htmlFor="counter-amount">Montant ({currency})</Label>
+                <Label htmlFor="counter-amount">Prix d’un article ({currencyLabel})</Label>
                 <Input
                   id="counter-amount"
                   inputMode="decimal"
@@ -978,7 +1034,7 @@ function MessagesContent() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setCounterTargetOfferId(null)}
+                onClick={() => setCounterTarget(null)}
               >
                 Annuler
               </Button>
@@ -1021,6 +1077,23 @@ function MessagesContent() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function ListingThumb({ src, className }: { src?: string; className?: string }) {
+  return (
+    <span
+      className={cn(
+        'relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-secondary text-muted-foreground',
+        className,
+      )}
+    >
+      {src ? (
+        <Image src={src} alt="" fill sizes="56px" className="object-cover" />
+      ) : (
+        <ShoppingBag className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
+      )}
+    </span>
   )
 }
 

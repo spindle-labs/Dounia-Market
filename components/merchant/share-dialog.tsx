@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { formatMinor } from '@/lib/v2/money'
+import { smallPhoto } from '@/lib/v2/photos'
 import type { ListingSummary } from '@/lib/v2/types'
 
 export function ShareDialog({
@@ -22,6 +23,7 @@ export function ShareDialog({
   justPublished: boolean
   onClose: () => void
 }) {
+  const photo = smallPhoto(listing?.primary_media)
   return (
     <Dialog open={Boolean(listing)} onOpenChange={(open) => !open && onClose()}>
       {listing && (
@@ -36,8 +38,8 @@ export function ShareDialog({
           </DialogHeader>
           <div className="flex items-center gap-3.5 border-y border-border py-3.5">
             <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-secondary">
-              {listing.primary_media?.public_url ? (
-                <Image src={listing.primary_media.public_url} alt="" fill sizes="64px" className="object-cover" />
+              {photo ? (
+                <Image src={photo} alt="" fill sizes="64px" className="object-cover" />
               ) : (
                 <Package className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
               )}

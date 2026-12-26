@@ -1,17 +1,20 @@
 'use client'
 
+import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Heart, MapPin, Plus, ShoppingBag, X } from '@/components/icons'
+import { Heart, Plus, ShoppingBag, X } from '@/components/icons'
 import { toast } from 'sonner'
 import { useFavorites } from '@/stores/favorites'
 import { useCart } from '@/stores/cart'
 import { v2Catalog } from '@/lib/v2/client'
 import { formatMinor } from '@/lib/v2/money'
+import { mainPhoto, smallPhoto } from '@/lib/v2/photos'
 import type { FavoriteItem } from '@/lib/v2/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { getListingStatusLabel } from '@/components/shop/v2-labels'
+import { cn } from '@/lib/utils'
 
 export default function FavorisPage() {
   const items = useFavorites((s) => s.items)
@@ -31,10 +34,11 @@ export default function FavorisPage() {
       await addItem({
         listingId: listing.id,
         sellerId: listing.seller_id,
+        sellerName: listing.seller.display_name,
         storeId: listing.store_id,
         title: listing.title,
         slug: listing.slug,
-        thumbnail: (listing.media?.find((m) => m.is_primary) ?? listing.media?.[0])?.public_url,
+        thumbnail: smallPhoto(mainPhoto(listing.media)),
         currency: listing.currency,
         listPriceMinor: listing.price_minor,
         unitPriceMinor: listing.price_minor,
@@ -73,7 +77,7 @@ export default function FavorisPage() {
           </span>
           <p className="mt-4 font-display text-lg font-semibold">Aucun favori pour le moment</p>
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-            Parcourez le catalogue et touchez le coeur pour garder vos annonces preferees a portee de main.
+            Parcourez le catalogue et touchez le cœur des annonces que vous voulez retrouver.
           </p>
           <Button asChild className="mt-6">
             <Link href="/catalogue">Découvrir le catalogue</Link>
@@ -92,9 +96,19 @@ export default function FavorisPage() {
                 <div className="relative">
                   <Link
                     href={href}
-                    className="flex aspect-square items-center justify-center bg-secondary/40 text-muted-foreground"
+                    className="relative flex aspect-square items-center justify-center bg-secondary/40 text-muted-foreground"
                   >
-                    <ShoppingBag className="h-9 w-9" strokeWidth={1.25} aria-hidden="true" />
+                    {fav.photo_url ? (
+                      <Image
+                        src={fav.photo_url}
+                        alt={fav.title}
+                        fill
+                        sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
+                        className={cn('object-cover', !available && 'opacity-60')}
+                      />
+                    ) : (
+                      <ShoppingBag className="h-9 w-9" strokeWidth={1.25} aria-hidden="true" />
+                    )}
                   </Link>
                   {!available && (
                     <Badge className="absolute left-3 top-3 bg-foreground/85 text-[10px] text-background">
@@ -115,12 +129,9 @@ export default function FavorisPage() {
                   <Link href={href} className="font-medium leading-snug transition-colors hover:text-primary">
                     <h2 className="line-clamp-2 min-h-[2.5rem] text-sm">{fav.title}</h2>
                   </Link>
-                  {fav.city && (
-                    <p className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
-                      <MapPin className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
-                      {fav.city}
-                    </p>
-                  )}
+                  <p className="mt-1.5 truncate text-xs text-muted-foreground">
+                    {[fav.seller_name, fav.city].filter(Boolean).join(' · ')}
+                  </p>
 
                   <div className="mt-auto flex items-end justify-between gap-2 pt-4">
                     <span className="font-display text-lg font-bold tabular-nums">

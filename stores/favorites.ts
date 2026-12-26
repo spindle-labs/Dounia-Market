@@ -81,6 +81,8 @@ export const useFavorites = create<FavoritesState>()(
           listing_id: input.listing_id,
           title: input.title,
           slug: input.slug,
+          seller_name: input.seller_name,
+          photo_url: input.photo_url,
           price_minor: input.price_minor,
           currency: input.currency,
           status: input.status,

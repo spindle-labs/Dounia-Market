@@ -31,6 +31,7 @@ interface Props {
 /** What the buyer sees about sending items back: the request in progress, or the way to make one. */
 export function ReturnPanel({ sub, cash, onChange }: Props) {
   const [open, setOpen] = useState(false)
+  const [withdrawing, setWithdrawing] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const current = sub.return
   const amount = current ? formatMinor(current.amount_minor, sub.currency) : ''
@@ -40,6 +41,7 @@ export function ReturnPanel({ sub, cash, onChange }: Props) {
     setCancelling(true)
     try {
       await v2Returns.cancel(current.id)
+      setWithdrawing(false)
       toast.success('Votre demande de retour est retirée.')
       await onChange()
     } catch (err) {
@@ -119,8 +121,7 @@ export function ReturnPanel({ sub, cash, onChange }: Props) {
             <dd className="font-semibold tabular-nums">{amount}</dd>
           </dl>
           {(current.status === 'requested' || current.status === 'accepted') && (
-            <Button type="button" variant="outline" size="sm" className="mt-4" onClick={withdraw} disabled={cancelling}>
-              {cancelling && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => setWithdrawing(true)}>
               Retirer ma demande
             </Button>
           )}
@@ -137,6 +138,25 @@ export function ReturnPanel({ sub, cash, onChange }: Props) {
           </Button>
         </div>
       )}
+      <Dialog open={withdrawing} onOpenChange={(o) => !cancelling && setWithdrawing(o)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Retirer votre demande de retour ?</DialogTitle>
+            <DialogDescription>
+              Vous gardez l'article et {amount} ne vous seront pas remboursés.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setWithdrawing(false)} disabled={cancelling}>
+              Garder ma demande
+            </Button>
+            <Button type="button" variant="destructive" onClick={withdraw} disabled={cancelling}>
+              {cancelling && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              Retirer ma demande
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <ReturnDialog key={String(open)} sub={sub} open={open} onOpenChange={setOpen} onSent={onChange} />
     </div>
   )

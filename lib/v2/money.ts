@@ -216,10 +216,9 @@ export function sumMinor(amounts: readonly number[]): number {
   return toSafeNumber(total)
 }
 
+/** The server keeps an average of 4.5 stars as 45000. */
 export function formatRatingFromBp(ratingAvgBp: number): string {
-  if (!Number.isFinite(ratingAvgBp) || ratingAvgBp <= 0) return '0.0'
-  const roundedTenths = Math.round(ratingAvgBp / 10)
-  const whole = Math.floor(roundedTenths / 10)
-  const tenth = roundedTenths % 10
-  return `${whole}.${tenth}`
+  if (!Number.isFinite(ratingAvgBp) || ratingAvgBp <= 0) return '0,0'
+  const tenths = Math.round(ratingAvgBp / 1000)
+  return `${Math.floor(tenths / 10)},${tenths % 10}`
 }
