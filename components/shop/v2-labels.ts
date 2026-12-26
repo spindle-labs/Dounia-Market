@@ -246,13 +246,14 @@ export function formatTimeFr(value?: string | null): string {
   }).format(date)
 }
 
+const HERE = 'https://here.invalid'
+
+/** Where to go next, only inside this site. The URL parser decides: it drops tabs and reads "\\" as "/". */
 export function safeInternalPath(raw?: string | null, fallback = '/compte'): string {
-  if (!raw) return fallback
-  const trimmed = raw.trim()
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
-    return fallback
-  }
-  return trimmed
+  const path = raw?.trim()
+  if (!path?.startsWith('/') || !URL.canParse(path, HERE)) return fallback
+  const url = new URL(path, HERE)
+  return url.origin === HERE && !url.pathname.startsWith('//') ? path : fallback
 }
 
 export function formatDeliveryAddressSummary(raw: unknown): {

@@ -11,6 +11,7 @@ const SECTIONS: LegalSection[] = [
     title: '1. Qui vend',
     body: [
       "Sur Dounia Market, les articles sont vendus par des particuliers et des boutiques. Le vendeur est celui qui est indiqué sur l'annonce : c'est avec lui que vous concluez la vente.",
+      "Le badge vert veut dire que notre équipe a contrôlé la pièce d'identité du vendeur, et les documents de son entreprise s'il vend en son nom. Il ne garantit pas chaque article. Nous le retirons si les informations étaient fausses.",
       "Dounia Market reçoit le paiement, le garde jusqu'à la remise de l'article, puis le verse au vendeur. Notre équipe tranche aussi les litiges.",
     ],
   },
@@ -18,6 +19,7 @@ const SECTIONS: LegalSection[] = [
     title: '2. Votre compte',
     body: [
       "Donnez des informations exactes et gardez votre mot de passe pour vous. Vous êtes responsable de ce qui est fait depuis votre compte.",
+      "Il faut avoir 18 ans pour faire vérifier un compte vendeur.",
       'Nous pouvons suspendre un compte en cas de fraude, de menace ou de non-respect de ces règles.',
     ],
   },
@@ -73,6 +75,6 @@ const SECTIONS: LegalSection[] = [
 
 export default function ConditionsPage() {
   return (
-    <LegalPage title="Conditions d'utilisation" updated="24 décembre 2026" sections={SECTIONS} />
+    <LegalPage title="Conditions d'utilisation" updated="26 décembre 2026" sections={SECTIONS} />
   )
 }

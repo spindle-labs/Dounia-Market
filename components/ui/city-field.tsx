@@ -20,12 +20,17 @@ export function CityField({
   onChange,
   country = 'TD',
   required,
+  invalid,
+  big,
 }: {
   id: string
   value: string
   onChange: (city: string) => void
   country?: string
   required?: boolean
+  invalid?: boolean
+  /** As tall as the fields of a step by step form. */
+  big?: boolean
 }) {
   const listed = knownCity(value)
   const [typing, setTyping] = useState(false)
@@ -44,7 +49,11 @@ export function CityField({
           onChange(next === OTHER ? '' : next)
         }}
       >
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger
+          id={id}
+          aria-invalid={invalid && !other}
+          className={big ? 'w-full px-4 text-base data-[size=default]:h-12' : 'w-full'}
+        >
           <SelectValue placeholder="Choisir une ville" />
         </SelectTrigger>
         <SelectContent className="max-h-72">
@@ -64,6 +73,8 @@ export function CityField({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           required={required}
+          aria-invalid={invalid}
+          className={big ? 'h-12 px-4 text-base md:text-base' : undefined}
         />
       )}
     </div>

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server'
+import { cookies } from 'next/headers'
 import {
   buildUpstreamV2Url,
   forwardUpstreamAuthError,
   problemResponse,
+  SESSION_COOKIE_NAME,
   visitorHeaders,
 } from '@/lib/v2/server'
 
@@ -15,6 +17,8 @@ export async function POST(req: Request) {
     return problemResponse(400, 'Bad Request', 'Corps JSON invalide.')
   }
 
+  // Proving a contact of one's own account needs the session, signing in does not.
+  const existingToken = (await cookies()).get(SESSION_COOKIE_NAME)?.value
   const requestId = req.headers.get('x-request-id')
 
   try {
@@ -24,6 +28,7 @@ export async function POST(req: Request) {
         ...visitorHeaders(req),
         'Content-Type': 'application/json',
         Accept: 'application/json, application/problem+json',
+        ...(existingToken ? { Authorization: `Bearer ${existingToken}` } : {}),
         ...(requestId ? { 'X-Request-ID': requestId } : {}),
       },
       body: JSON.stringify(body),

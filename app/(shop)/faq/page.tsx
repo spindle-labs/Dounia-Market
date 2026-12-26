@@ -51,7 +51,11 @@ const FAQ = [
   },
   {
     q: 'Que veut dire vendeur vérifié ?',
-    a: "Notre équipe a contrôlé les informations du vendeur. C'est facultatif : un vendeur sans badge peut être tout aussi sérieux, regardez aussi ses avis.",
+    a: "Notre équipe a contrôlé sa pièce d'identité, et les documents de son entreprise s'il vend en son nom. C'est facultatif : un vendeur sans badge peut être tout aussi sérieux, regardez aussi ses avis.",
+  },
+  {
+    q: 'Comment faire vérifier mon compte ?',
+    a: "Ouvrez un dossier depuis la page Vendre : vos réponses, une photo de votre pièce d'identité, une photo de vous avec elle, et le compte où vous payer. Une entreprise ajoute son RCCM et son NIF. Vous suivez ensuite chaque étape au même endroit, et vous pouvez vendre pendant ce temps.",
   },
 ]
 

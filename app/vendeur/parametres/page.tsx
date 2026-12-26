@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import {
   ShieldCheck,
   Building2,
@@ -8,7 +9,6 @@ import {
   Save,
   PlusCircle,
   Pencil,
-  Award,
   Loader2,
   Star,
   Truck,
@@ -66,15 +66,6 @@ export default function MerchantSettingsPage() {
   const [countryCode, setCountryCode] = useState('TD')
   const [savingProfile, setSavingProfile] = useState(false)
 
-  // Verification request form
-  const [requestedTier, setRequestedTier] = useState<'1' | '2'>('1')
-  const [upBusinessName, setUpBusinessName] = useState('')
-  const [upTaxId, setUpTaxId] = useState('')
-  const [upBio, setUpBio] = useState('')
-  const [upCity, setUpCity] = useState('')
-  const [upCountry, setUpCountry] = useState('TD')
-  const [submittingUpgrade, setSubmittingUpgrade] = useState(false)
-
   // Store create / edit dialog
   const [storeDialogOpen, setStoreDialogOpen] = useState(false)
   const [editingStore, setEditingStore] = useState<Store | null>(null)
@@ -87,6 +78,9 @@ export default function MerchantSettingsPage() {
   const [storeStatus, setStoreStatus] = useState<StoreStatus>('active')
   const [savingStore, setSavingStore] = useState(false)
   const [ratesStore, setRatesStore] = useState<Store | null>(null)
+
+  const profile = sellerMe?.profile
+  const verified = profile?.verification_status === 'verified'
 
   useEffect(() => {
     if (authStatus !== 'authenticated') return
@@ -103,11 +97,6 @@ export default function MerchantSettingsPage() {
           setBio(p.bio || '')
           setCity(p.city || '')
           setCountryCode(p.country_code || 'TD')
-          setUpBusinessName(p.business_name || '')
-          setUpBio(p.bio || '')
-          setUpCity(p.city || '')
-          setUpCountry(p.country_code || 'TD')
-          setRequestedTier(p.tier >= 1 ? '2' : '1')
           if (data.stores) setStores(data.stores)
         }
         if (storesRes.status === 'fulfilled') {
@@ -128,7 +117,7 @@ export default function MerchantSettingsPage() {
     setSavingProfile(true)
     try {
       const updated = await v2Sellers.updateMe({
-        business_name: businessName.trim() || undefined,
+        business_name: verified ? undefined : businessName.trim() || undefined,
         bio: bio.trim() || undefined,
         city: city.trim() || undefined,
         country_code: countryCode,
@@ -140,29 +129,6 @@ export default function MerchantSettingsPage() {
       toast.error(getErrorMessage(err, 'Impossible de mettre à jour le profil vendeur.'))
     } finally {
       setSavingProfile(false)
-    }
-  }
-
-  const handleRequestUpgrade = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setSubmittingUpgrade(true)
-    try {
-      const updated = await v2Sellers.upgradeRequest({
-        requested_tier: requestedTier === '2' ? 2 : 1,
-        business_name: upBusinessName.trim() || undefined,
-        bio: upBio.trim() || undefined,
-        city: upCity.trim() || undefined,
-        country_code: upCountry,
-        tax_id: upTaxId.trim() || undefined,
-      })
-      setSellerMe(updated)
-      await refreshSeller()
-      setUpTaxId('')
-      toast.success('Demande de vérification envoyée.')
-    } catch (err) {
-      toast.error(getErrorMessage(err, 'Impossible de soumettre la demande de vérification.'))
-    } finally {
-      setSubmittingUpgrade(false)
     }
   }
 
@@ -229,8 +195,6 @@ export default function MerchantSettingsPage() {
     }
   }
 
-  const profile = sellerMe?.profile
-
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       <PageHeader
@@ -253,11 +217,27 @@ export default function MerchantSettingsPage() {
                   </h2>
                   <StatusBadge status={profile?.verification_status || 'unverified'} />
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {profile?.tax_id_masked
-                    ? `Identifiant fiscal : ${profile.tax_id_masked}`
-                    : 'Aucun identifiant fiscal enregistré pour le moment.'}
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {verified && profile?.tier === 2
+                    ? `${profile.business_name ?? ''}${profile.tax_id_masked ? `, NIF ${profile.tax_id_masked}` : ''}`
+                    : profile?.verification_status === 'pending'
+                      ? 'Votre dossier est entre les mains de notre équipe.'
+                      : verified && profile?.tier === 1
+                        ? 'Une entreprise vérifiée peut en plus ouvrir plusieurs boutiques.'
+                        : 'Le badge vert rassure les acheteurs.'}
                 </p>
+                {!(verified && profile?.tier === 2) && (
+                  <Link
+                    href="/devenir-vendeur"
+                    className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-accent underline-offset-4 hover:underline"
+                  >
+                    {profile?.verification_status === 'pending'
+                      ? 'Suivre mon dossier'
+                      : verified && profile?.tier === 1
+                        ? "Vendre au nom d'une entreprise"
+                        : 'Faire vérifier mon compte'}
+                  </Link>
+                )}
               </div>
             </div>
             {profile && profile.rating_count === 0 && (
@@ -287,15 +267,18 @@ export default function MerchantSettingsPage() {
             </h3>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="business-name">Nom commercial ou marque</Label>
-                <Input
-                  id="business-name"
-                  value={businessName}
-                  onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="Ex : Maison Sahel Électronique"
-                />
-              </div>
+              {/* The name that was checked is the one buyers see: it no longer changes here. */}
+              {!verified && (
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="business-name">Nom commercial ou marque</Label>
+                  <Input
+                    id="business-name"
+                    value={businessName}
+                    onChange={(e) => setBusinessName(e.target.value)}
+                    placeholder="Ex : Maison Sahel Électronique"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label htmlFor="profile-city">Ville principale</Label>
@@ -343,113 +326,6 @@ export default function MerchantSettingsPage() {
                   <Save className="h-4 w-4" />
                 )}
                 Enregistrer le profil
-              </Button>
-            </div>
-          </form>
-
-          {/* Verification request */}
-          <form
-            onSubmit={handleRequestUpgrade}
-            className="space-y-5 rounded-xl border border-border bg-card p-6 shadow-soft"
-          >
-            <div>
-              <h3 className="flex items-center gap-2 font-display text-base font-bold text-foreground">
-                <Award className="h-4 w-4 text-accent" />
-                Faire vérifier mon compte
-              </h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Une entreprise doit donner son nom commercial. Elle peut ensuite ouvrir plusieurs boutiques.
-              </p>
-            </div>
-
-            {profile?.verification_status === 'pending' && (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-                Notre équipe examine déjà une demande.
-              </div>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>Type de vérification</Label>
-                <UiSelect
-                  value={requestedTier}
-                  onValueChange={(v) => setRequestedTier(v === '2' ? '2' : '1')}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1">Vendeur vérifié</SelectItem>
-                    <SelectItem value="2">Entreprise vérifiée</SelectItem>
-                  </SelectContent>
-                </UiSelect>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="upgrade-tax">Numéro fiscal (NIF) ou registre du commerce (RCCM)</Label>
-                <Input
-                  id="upgrade-tax"
-                  value={upTaxId}
-                  onChange={(e) => setUpTaxId(e.target.value)}
-                  placeholder="Conseillé pour une entreprise"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="upgrade-business">Raison sociale / Nom commercial</Label>
-                <Input
-                  id="upgrade-business"
-                  value={upBusinessName}
-                  onChange={(e) => setUpBusinessName(e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Pays d'enregistrement</Label>
-                <UiSelect value={upCountry} onValueChange={setUpCountry}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {COUNTRY_OPTIONS.map((c) => (
-                      <SelectItem key={c.code} value={c.code}>
-                        {c.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </UiSelect>
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="upgrade-city">Ville</Label>
-                <CityField
-                  id="upgrade-city"
-                  value={upCity}
-                  onChange={(city) => setUpCity(city)}
-                  country={upCountry}
-                />
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="upgrade-bio">Informations complémentaires</Label>
-                <Textarea
-                  id="upgrade-bio"
-                  rows={2}
-                  value={upBio}
-                  onChange={(e) => setUpBio(e.target.value)}
-                  placeholder="Ce que vous vendez, depuis quand, et où."
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <Button type="submit" disabled={submittingUpgrade} variant="outline" className="gap-2">
-                {submittingUpgrade ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ShieldCheck className="h-4 w-4" />
-                )}
-                Envoyer la demande
               </Button>
             </div>
           </form>
