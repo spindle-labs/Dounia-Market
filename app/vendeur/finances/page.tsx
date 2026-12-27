@@ -10,7 +10,7 @@ import {
 } from '@/components/icons'
 import { toast } from 'sonner'
 import { useAuth } from '@/stores/auth'
-import { createIdempotencyKey, v2Wallet } from '@/lib/v2/client'
+import { createIdempotencyKey, V2ApiError, v2Wallet } from '@/lib/v2/client'
 import {
   formatMinor,
   isZeroDecimalCurrency,
@@ -183,6 +183,11 @@ export default function MerchantFinancesPage() {
       idempotencyKeyRef.current = null
       await refreshAll(entryCurrencyFilter)
     } catch (err) {
+      // That request is over: under its key, the same answer would come back.
+      if (err instanceof V2ApiError && /payout provider failed|payout was already asked/.test(err.problem.detail ?? '')) {
+        resetIdempotency()
+        await refreshAll(entryCurrencyFilter)
+      }
       toast.error(getErrorMessage(err, 'Impossible de soumettre la demande de retrait.'))
     } finally {
       setSubmittingPayout(false)

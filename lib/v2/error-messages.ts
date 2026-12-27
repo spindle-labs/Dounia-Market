@@ -63,6 +63,7 @@ const MESSAGES: Array<[pattern: RegExp, french: string | ((match: RegExpMatchArr
   [/name, contact, subject and message are required/, 'Remplissez tous les champs.'],
 
   // Withdrawals
+  [/payout was already asked/, 'Vous avez déjà demandé ce retrait, avec un autre montant ou un autre compte. Il est dans la liste.'],
   [/payout provider failed/, "L'envoi a échoué. L'argent est de nouveau sur votre solde."],
   [/insufficient available balance/, 'Votre solde disponible est insuffisant.'],
   [/full account number/, 'Écrivez le numéro complet, sans chiffre masqué.'],
