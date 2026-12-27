@@ -8,6 +8,7 @@ export const NETWORK_ERROR = 'Connexion impossible. Vérifiez votre réseau, pui
 // The API answers in English for developers. The first match wins, so precise texts come first.
 const MESSAGES: Array<[pattern: RegExp, french: string | ((match: RegExpMatchArray) => string)]> = [
   [/request already in progress/, 'Votre demande est déjà en cours. Patientez un instant.'],
+  [/order was already placed/, 'Cette commande est déjà passée. Retrouvez-la dans vos commandes.'],
 
   // Payment and orders
   [/this transfer already paid order (\S+)/, (m) => `Ce transfert a déjà payé la commande ${m[1]}.`],

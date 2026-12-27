@@ -214,7 +214,18 @@ function Checkout() {
 
   // One key for the cart, until it is ordered. An article bought alone uses the name in the address.
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey())
-  const [ordered] = useState(() => (item ? orderOf(purchase) : null))
+  // Its id, or an empty text when only the server knows it.
+  const [ordered, setOrdered] = useState(() => (item ? orderOf(purchase) : null))
+
+  // Going back from the payment page can show this one as it was left, ready to take other choices for an order already placed.
+  useEffect(() => {
+    if (!item) return
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) setOrdered(orderOf(new URLSearchParams(window.location.search).get('achat')))
+    }
+    window.addEventListener('pageshow', back)
+    return () => window.removeEventListener('pageshow', back)
+  }, [item])
 
   // Quick add address dialog
   const [addrOpen, setAddrOpen] = useState(false)
@@ -229,7 +240,7 @@ function Checkout() {
   const [addrSaving, setAddrSaving] = useState(false)
 
   useEffect(() => {
-    if (authStatus !== 'authenticated' || ordered) return
+    if (authStatus !== 'authenticated' || ordered !== null) return
     let active = true
     Promise.all([v2Addresses.list(), v2PaymentMethods.list()])
       .then(async ([addrRes, pmRes]) => {
@@ -381,12 +392,19 @@ function Checkout() {
         `/checkout/confirmation?orderId=${encodeURIComponent(result.order.id)}&ref=${encodeURIComponent(result.order.reference)}`,
       )
     } catch (err) {
-      if (err instanceof V2ApiError && err.status === 409) {
+      const refusal = err instanceof V2ApiError ? (err.problem.detail ?? '') : ''
+      if (/order was already placed/.test(refusal)) {
+        setOrdered('')
+        if (!item) await refreshCart()
+      } else if (err instanceof V2ApiError && err.status === 409) {
         toast.error(err.message)
         await reprice(fulfillmentMode)
       } else {
         // The server closed that order: its name would only give the same refusal again.
-        if (item && err instanceof V2ApiError && /payment initiation failed/.test(err.problem.detail ?? '')) namePurchase()
+        if (/payment initiation failed/.test(refusal)) {
+          if (item) namePurchase()
+          else idempotencyKeyRef.current = createIdempotencyKey()
+        }
         toast.error(err instanceof Error ? err.message : "La commande n'a pas pu être créée.")
       }
     } finally {
@@ -394,11 +412,11 @@ function Checkout() {
     }
   }
 
-  if ((loading && !ordered) || authStatus === 'idle' || authStatus === 'loading') {
+  if ((loading && ordered === null) || authStatus === 'idle' || authStatus === 'loading') {
     return <CheckoutSkeleton />
   }
 
-  if (ordered) {
+  if (ordered !== null) {
     return (
       <div className="container-page py-10 md:py-14">
         <h1 className="font-display text-3xl font-bold tracking-tight md:text-4xl">Cette commande est déjà passée</h1>
@@ -407,17 +425,21 @@ function Checkout() {
         </p>
         <div className="mt-6 flex flex-wrap gap-2">
           <Button asChild>
-            <Link href={`/compte/commandes/${encodeURIComponent(ordered)}`}>Voir ma commande</Link>
+            <Link href={ordered ? `/compte/commandes/${encodeURIComponent(ordered)}` : '/compte/commandes'}>
+              {ordered ? 'Voir ma commande' : 'Voir mes commandes'}
+            </Link>
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              namePurchase()
-              window.location.reload()
-            }}
-          >
-            Commander à nouveau
-          </Button>
+          {item && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                namePurchase()
+                window.location.reload()
+              }}
+            >
+              Commander à nouveau
+            </Button>
+          )}
         </div>
       </div>
     )
