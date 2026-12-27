@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     template: '%s | Dounia Market',
   },
   description:
-    "Achetez et vendez au Tchad, entre particuliers et avec les boutiques. Négociez le prix, et le vendeur est payé quand vous avez reçu l'article.",
+    "Achetez et vendez au Tchad, entre particuliers et avec les boutiques. Commandez au prix affiché, et le vendeur est payé quand vous avez reçu l'article.",
   icons: { icon: '/favicon.svg' },
   openGraph: {
     type: 'website',

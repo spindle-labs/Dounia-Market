@@ -4,11 +4,13 @@ import {
   ArrowRightIcon,
   KeyEscrowIcon,
   PasswordPinIcon,
-  SmsMessageIcon,
+  PriceTagIcon,
 } from '@/components/icons'
 import { FeaturedProducts } from '@/components/home/featured-products'
 import { PersonalListings } from '@/components/home/personal-listings'
+import { ProductCard } from '@/components/shop/product-card'
 import { CATEGORY_META_BY_SLUG, DEFAULT_CATEGORIES, type CategoryMeta } from '@/components/shop/categories-meta'
+import { fetchPromotions } from '@/lib/v2/promotions'
 import { buildUpstreamV2Url } from '@/lib/v2/server'
 import type { Category, ListCategoriesOutputBody, ListingPage, ListingSummary } from '@/lib/v2/types'
 
@@ -16,7 +18,7 @@ export const revalidate = 60
 
 export const metadata: Metadata = {
   description:
-    "Achetez et vendez à N'Djamena, Moundou, Sarh ou Abéché. Négociez le prix, et le vendeur est payé quand vous avez reçu l'article.",
+    "Achetez et vendez à N'Djamena, Moundou, Sarh ou Abéché. Commandez au prix affiché, et le vendeur est payé quand vous avez reçu l'article.",
 }
 
 const PROTECTION_ITEMS = [
@@ -31,9 +33,9 @@ const PROTECTION_ITEMS = [
     desc: "Donnez votre code PIN seulement si l'article vous convient.",
   },
   {
-    icon: SmsMessageIcon,
-    title: 'Le prix se discute',
-    desc: 'Proposez votre prix au vendeur dans la messagerie.',
+    icon: PriceTagIcon,
+    title: 'Le prix est affiché',
+    desc: "Choisissez la quantité et commandez. Pas besoin d'écrire au vendeur.",
   },
 ]
 
@@ -86,9 +88,10 @@ async function fetchInitialListings(): Promise<ListingSummary[]> {
 }
 
 export default async function HomePage() {
-  const [categories, initialListings] = await Promise.all([
+  const [categories, initialListings, promotions] = await Promise.all([
     fetchLiveCategories(),
     fetchInitialListings(),
+    fetchPromotions(4),
   ])
 
   return (
@@ -121,7 +124,7 @@ export default async function HomePage() {
             Achetez et vendez librement au Tchad
           </h1>
           <p className="mt-1 text-xs leading-relaxed text-white/75 sm:mt-1.5 sm:text-sm">
-            Négociez le prix. Le vendeur est payé quand vous avez reçu l&apos;article.
+            Commandez au prix affiché. Le vendeur est payé quand vous avez reçu l&apos;article.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
@@ -139,6 +142,30 @@ export default async function HomePage() {
           </Link>
         </div>
       </section>
+
+      {promotions.items.length > 0 && (
+        <section aria-labelledby="promotions-heading" className="space-y-4">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="promotions-heading" className="text-lg font-semibold tracking-[-0.02em] text-foreground sm:text-xl">
+              Promotions
+            </h2>
+            {promotions.total > promotions.items.length && (
+              <Link
+                href="/promotions"
+                className="inline-flex items-center gap-1 text-xs font-medium text-foreground/80 transition-colors hover:text-accent sm:text-[13px]"
+              >
+                Voir les {promotions.total}
+                <ArrowRightIcon size={14} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-8">
+            {promotions.items.map((item) => (
+              <ProductCard key={item.id} listing={item} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Live SSR-rendered photo-first listings feed */}
       <section aria-labelledby="recent-listings-heading" className="space-y-4">

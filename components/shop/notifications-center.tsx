@@ -5,6 +5,8 @@ import Link from 'next/link'
 import {
   BellNotificationsIcon,
   CheckDoubleIcon,
+  CommentAddIcon,
+  PriceTagIcon,
   ReviewScaleIcon,
   ShipmentIcon,
   SmsMessageIcon,
@@ -23,6 +25,8 @@ import { cn } from '@/lib/utils'
 function NotificationIcon({ event, className }: { event: string; className: string }) {
   const props = { size: 18, className, 'aria-hidden': true } as const
   if (event === 'message.new') return <SmsMessageIcon {...props} />
+  if (event.startsWith('question.')) return <CommentAddIcon {...props} />
+  if (/^(listing|shop|search)\./.test(event)) return <PriceTagIcon {...props} />
   if (event.includes('dispute') || event === 'sale.refunded') return <ReviewScaleIcon {...props} />
   if (/^(refund|payout)\.|^admin\.pay/.test(event)) return <WalletIcon {...props} />
   if (/^seller\.|^admin\.seller/.test(event)) return <StatusVerifiedSealIcon {...props} />

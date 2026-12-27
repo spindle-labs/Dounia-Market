@@ -570,7 +570,7 @@ function MessagesContent() {
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight">Messages et offres</h1>
             <p className="text-xs text-muted-foreground">
-              Posez vos questions et négociez le prix avec le vendeur ou l'acheteur.
+              Vos échanges avec les vendeurs et les acheteurs. Pour commander, il n'est pas nécessaire d'écrire.
             </p>
           </div>
           <span

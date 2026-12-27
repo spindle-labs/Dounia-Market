@@ -8,7 +8,7 @@ import { ProductCard } from '@/components/shop/product-card'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-type FeedFilter = 'all' | 'ndjamena' | 'moundou' | 'c2c' | 'b2c' | 'negotiable'
+type FeedFilter = 'all' | 'ndjamena' | 'moundou' | 'c2c' | 'b2c' | 'lots'
 
 const FILTERS: Array<{ id: FeedFilter; label: string }> = [
   { id: 'all', label: 'Tout' },
@@ -16,7 +16,7 @@ const FILTERS: Array<{ id: FeedFilter; label: string }> = [
   { id: 'moundou', label: 'Moundou' },
   { id: 'c2c', label: 'Particuliers' },
   { id: 'b2c', label: 'Boutiques' },
-  { id: 'negotiable', label: 'Négociable' },
+  { id: 'lots', label: 'Moins cher par lot' },
 ]
 
 export function FeaturedProducts({ initialListings = [] }: { initialListings?: ListingSummary[] }) {
@@ -32,8 +32,8 @@ export function FeaturedProducts({ initialListings = [] }: { initialListings?: L
         return initialListings.filter((i) => i.listing_type === 'c2c')
       case 'b2c':
         return initialListings.filter((i) => i.listing_type === 'b2c')
-      case 'negotiable':
-        return initialListings.filter((i) => i.is_negotiable)
+      case 'lots':
+        return initialListings.filter((i) => i.has_quantity_prices)
       default:
         return initialListings
     }

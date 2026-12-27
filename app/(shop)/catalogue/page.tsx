@@ -17,7 +17,7 @@ import { CATEGORY_META_BY_SLUG } from '@/components/shop/categories-meta'
 import { CHAD_CITY_NAMES } from '@/lib/cities'
 import { v2Catalog, v2Suggest } from '@/lib/v2/client'
 import { useAuth } from '@/stores/auth'
-import { parseMajorToMinor, SUPPORTED_CURRENCIES } from '@/lib/v2/money'
+import { formatMinor, parseMajorToMinor, SUPPORTED_CURRENCIES } from '@/lib/v2/money'
 import type {
   Category,
   CurrencyCode,
@@ -28,6 +28,8 @@ import type {
 } from '@/lib/v2/types'
 import { ProductCard } from '@/components/shop/product-card'
 import { ProductCardSkeleton } from '@/components/shop/product-card-skeleton'
+import { SearchAlertButton } from '@/components/shop/search-alert-button'
+import type { SearchCriteria } from '@/lib/v2/search-alerts'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import {
@@ -300,6 +302,38 @@ function CatalogueContent() {
       maxPriceParam,
   )
 
+  const priceCurrency: CurrencyCode = currencyParam === 'all' ? 'XAF' : currencyParam
+  const inMinor = (text: string): number | undefined => {
+    try {
+      return text.trim() ? parseMajorToMinor(text, priceCurrency) : undefined
+    } catch {
+      return undefined // The search leaves out an amount it cannot read, and so does the alert.
+    }
+  }
+  const category = categories.find((c) => c.id === categoryParam || c.slug === categoryParam)
+  const criteria: SearchCriteria = {
+    q: queryParam || undefined,
+    category: category?.slug,
+    city: cityParam || undefined,
+    condition: conditionParam === 'all' ? undefined : conditionParam,
+    listing_type: typeParam === 'all' ? undefined : typeParam,
+    currency: currencyParam === 'all' ? undefined : currencyParam,
+    min_price_minor: inMinor(minPriceParam),
+    max_price_minor: inMinor(maxPriceParam),
+  }
+  const searchName =
+    [
+      queryParam,
+      category && (CATEGORY_LABELS_FR[category.slug] ?? category.name),
+      cityParam,
+      conditionParam !== 'all' && CONDITION_OPTIONS.find((o) => o.value === conditionParam)?.label,
+      typeParam !== 'all' && LISTING_TYPE_OPTIONS.find((o) => o.value === typeParam)?.label,
+      criteria.min_price_minor && `dès ${formatMinor(criteria.min_price_minor, priceCurrency)}`,
+      criteria.max_price_minor && `jusqu'à ${formatMinor(criteria.max_price_minor, priceCurrency)}`,
+    ]
+      .filter(Boolean)
+      .join(', ') || 'Nouvelles annonces'
+
   function applyFacetForm(e: React.FormEvent) {
     e.preventDefault()
     if (searchInput.trim() !== queryParam) setSentQueries((sent) => [...sent, searchInput.trim()])
@@ -487,10 +521,13 @@ function CatalogueContent() {
             </p>
           )}
           {hasFilters && (
-            <Button variant="ghost" size="sm" onClick={resetAll} className="gap-1.5 text-xs">
-              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              Réinitialiser
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              {!loading && !error && <SearchAlertButton name={searchName} criteria={criteria} />}
+              <Button variant="ghost" size="sm" onClick={resetAll} className="gap-1.5 text-xs">
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                Réinitialiser
+              </Button>
+            </div>
           )}
         </div>
       </div>
@@ -522,7 +559,7 @@ function CatalogueContent() {
                 Aucune annonce trouvée
               </h2>
               <p className="mt-2 max-w-md text-sm text-muted-foreground">
-                Essayez un autre mot-clé ou élargissez vos filtres.
+                Élargissez vos filtres, ou demandez à être averti dès qu'une annonce arrive.
               </p>
               <Button variant="outline" className="mt-6" onClick={resetAll}>
                 Réinitialiser les filtres

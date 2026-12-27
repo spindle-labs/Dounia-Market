@@ -8,6 +8,7 @@ export const NETWORK_ERROR = 'Connexion impossible. Vérifiez votre réseau, pui
 // The API answers in English for developers. The first match wins, so precise texts come first.
 const MESSAGES: Array<[pattern: RegExp, french: string | ((match: RegExpMatchArray) => string)]> = [
   [/request already in progress/, 'Votre demande est déjà en cours. Patientez un instant.'],
+  [/order was already placed/, 'Cette commande est déjà passée. Retrouvez-la dans vos commandes.'],
 
   // Payment and orders
   [/this transfer already paid order (\S+)/, (m) => `Ce transfert a déjà payé la commande ${m[1]}.`],
@@ -62,11 +63,34 @@ const MESSAGES: Array<[pattern: RegExp, french: string | ((match: RegExpMatchArr
   [/name, contact, subject and message are required/, 'Remplissez tous les champs.'],
 
   // Withdrawals
+  [/payout was already asked/, 'Vous avez déjà demandé ce retrait, avec un autre montant ou un autre compte. Il est dans la liste.'],
   [/payout provider failed/, "L'envoi a échoué. L'argent est de nouveau sur votre solde."],
   [/insufficient available balance/, 'Votre solde disponible est insuffisant.'],
   [/full account number/, 'Écrivez le numéro complet, sans chiffre masqué.'],
   [/destination_type and destination_masked/, "Indiquez où recevoir l'argent."],
   [/payout already paid|payout in status|invalid payout status|already sending this payout/, 'Ce retrait est déjà traité. Rechargez la page.'],
+
+  // Prices and promotions
+  [/at most \d+ quantity prices/, 'Quatre prix par quantité au plus.'],
+  [/quantity price starts at 2/, 'Un prix par quantité commence à 2 articles.'],
+  [/two quantity prices start/, 'Deux prix commencent à la même quantité.'],
+  [/bigger quantity must have a lower price/, "Plus la quantité est grande, plus le prix de l'unité doit baisser."],
+  [/quantity price must be lower/, "Un prix par quantité doit être plus bas que le prix d'un seul article."],
+  [/promotion lasts between/, 'Une promotion dure entre 1 heure et 30 jours, changements compris.'],
+  [/too many saved searches/, 'Vous avez 50 recherches enregistrées. Supprimez-en une dans vos alertes.'],
+  [/only a listing on sale can be in promotion/, "Publiez l'annonce avant de lancer une promotion."],
+  [/not been asked long enough for a promotion: possible from (\S+)/, (m) =>
+    `Le prix normal doit être affiché depuis 7 jours. Promotion possible à partir du ${new Date(m[1]).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.`],
+  [/promotion takes between/, 'La réduction doit être entre 5 et 90 % du prix normal.'],
+
+  // Public questions
+  [/ask a question about your own listing/, 'Cette annonce est la vôtre.'],
+  [/cannot ask this seller/, 'Vous ne pouvez pas poser de question à ce vendeur.'],
+  [/too many questions are waiting/, 'Vous avez déjà des questions en attente. Le vendeur doit y répondre avant.'],
+  [/messaging links are not allowed in public/, 'Pas de numéro de téléphone ni de lien ici : tout le monde lit cette page.'],
+  [/invalid question/, 'Écrivez un texte plus long, ou plus court.'],
+  [/question not found/, "Cette question n'existe plus."],
+  [/follow yourself/, 'Cette boutique est la vôtre.'],
 
   // Listings
   [/held by moderation/, "Notre équipe a retiré cette annonce de la vente. Écrivez au support si vous pensez que c'est une erreur."],

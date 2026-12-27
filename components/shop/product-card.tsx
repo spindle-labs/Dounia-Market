@@ -12,6 +12,7 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { formatMinor, formatRatingFromBp } from '@/lib/v2/money'
+import { reduction } from '@/lib/v2/prices'
 import { smallPhoto } from '@/lib/v2/photos'
 import type { ListingSummary } from '@/lib/v2/types'
 import { useCart } from '@/stores/cart'
@@ -28,12 +29,14 @@ export function ProductCard({ listing }: { listing: ListingSummary }) {
   const image = smallPhoto(listing.primary_media)
   const available = listing.status === 'active' && listing.stock_qty > 0
   const hasRating = listing.seller.rating_count > 0
+  const off = reduction(listing)
 
   async function add(e: React.MouseEvent) {
     e.preventDefault()
     e.stopPropagation()
     if (!available) return
-    if (listing.has_variants) {
+    // An option to choose, or a price that depends on the quantity: both are on the page of the article.
+    if (listing.has_variants || listing.has_quantity_prices) {
       router.push(href)
       return
     }
@@ -52,7 +55,6 @@ export function ProductCard({ listing }: { listing: ListingSummary }) {
         stockQty: listing.stock_qty,
         listingStatus: listing.status,
       })
-      toast.success('Ajouté au panier', { description: listing.title })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Ajout au panier impossible.')
     }
@@ -104,6 +106,10 @@ export function ProductCard({ listing }: { listing: ListingSummary }) {
           <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-foreground/85 px-2.5 py-0.5 text-[11px] font-medium text-background backdrop-blur-sm">
             {getListingStatusLabel(listing.status)}
           </span>
+        ) : off !== null ? (
+          <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-accent px-2.5 py-0.5 font-mono text-[11px] font-semibold text-accent-foreground tabular-nums">
+            -{off} %
+          </span>
         ) : listing.condition === 'new' ? (
           <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-medium text-foreground shadow-xs backdrop-blur-sm">
             Neuf
@@ -129,7 +135,11 @@ export function ProductCard({ listing }: { listing: ListingSummary }) {
           <button
             type="button"
             aria-label={
-              listing.has_variants ? `Choisir une option de ${listing.title}` : `Ajouter ${listing.title} au panier`
+              listing.has_variants
+                ? `Choisir une option de ${listing.title}`
+                : listing.has_quantity_prices
+                  ? `Choisir la quantité de ${listing.title}`
+                  : `Ajouter ${listing.title} au panier`
             }
             onClick={add}
             className="absolute bottom-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-foreground shadow-xs backdrop-blur-sm transition-all duration-150 hover:bg-accent hover:text-white active:scale-95"
@@ -144,8 +154,15 @@ export function ProductCard({ listing }: { listing: ListingSummary }) {
           <span className="whitespace-nowrap font-mono text-[13.5px] font-semibold tracking-tight tabular-nums text-foreground sm:text-base">
             {formatMinor(listing.price_minor, listing.currency)}
           </span>
-          {listing.is_negotiable && (
-            <span className="shrink-0 text-[10.5px] font-medium text-accent sm:text-[11px]">Négociable</span>
+          {off !== null && listing.regular_price_minor ? (
+            <s className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums sm:text-xs">
+              <span className="sr-only">au lieu de </span>
+              {formatMinor(listing.regular_price_minor, listing.currency)}
+            </s>
+          ) : (
+            listing.has_quantity_prices && (
+              <span className="shrink-0 text-[10.5px] font-medium text-accent sm:text-[11px]">Moins cher par lot</span>
+            )
           )}
         </div>
 

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import {
   MerchantStoreIcon,
   ShieldProtectionIcon,
-  SmsMessageIcon,
+  PriceTagIcon,
 } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 
@@ -20,9 +20,9 @@ const PRINCIPLES = [
     desc: 'Un téléphone que vous n’utilisez plus ou le stock entier de votre boutique : le compte est le même.',
   },
   {
-    icon: SmsMessageIcon,
-    title: 'Le prix se discute',
-    desc: "Comme au marché. Proposez votre prix, le vendeur accepte, refuse ou fait une contre-offre.",
+    icon: PriceTagIcon,
+    title: 'Le prix est clair',
+    desc: "Le vendeur affiche son prix, et souvent un prix plus bas quand vous en prenez plusieurs. Vous commandez sans discuter.",
   },
   {
     icon: ShieldProtectionIcon,
@@ -49,7 +49,7 @@ export default function AProposPage() {
             Acheter à quelqu&apos;un qu&apos;on ne connaît pas fait peur : et si l&apos;article n&apos;arrivait jamais ? Envoyer un article avant d&apos;être payé fait peur aussi. Dounia Market se place entre les deux. Nous gardons l&apos;argent, et nous le versons au vendeur quand l&apos;acheteur a son article.
           </p>
           <p className="text-sm leading-relaxed text-foreground/90 sm:text-[15px]">
-            Vous pouvez chercher à N&apos;Djamena, Moundou, Sarh, Abéché ou ailleurs, poser vos questions au vendeur et négocier le prix. Si quelque chose se passe mal, une personne de notre équipe lit votre message et tranche.
+            Vous pouvez chercher à N&apos;Djamena, Moundou, Sarh, Abéché ou ailleurs, commander au prix affiché ou poser une question au vendeur. Si quelque chose se passe mal, une personne de notre équipe lit votre message et tranche.
           </p>
         </div>
 

@@ -4,7 +4,7 @@ import {
   CameraMediaIcon,
   PasswordPinIcon,
   ShieldProtectionIcon,
-  SmsMessageIcon,
+  CartIcon,
   StatusSuccessIcon,
 } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -22,9 +22,9 @@ const STEPS = [
     desc: "Cherchez par catégorie, par ville ou par prix. Chaque annonce montre les photos, l'état et les façons de recevoir l'article.",
   },
   {
-    icon: SmsMessageIcon,
-    title: 'Parlez au vendeur',
-    desc: "Posez vos questions et proposez un prix dans la messagerie. S'il accepte, l'article se met dans votre panier à ce prix.",
+    icon: CartIcon,
+    title: 'Choisissez la quantité',
+    desc: "Touchez Acheter maintenant, ou remplissez votre panier. Une question ? Lisez d'abord celles des autres acheteurs, sous l'annonce, ou posez la vôtre.",
   },
   {
     icon: ShieldProtectionIcon,

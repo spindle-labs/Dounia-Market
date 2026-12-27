@@ -1,56 +1,36 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Flag,
-  Handshake,
   Heart,
-  Loader2,
   MapPin,
-  MessageSquare,
-  Minus,
   Package,
-  Plus,
   ShieldCheck,
   ShoppingBag,
   Star,
-  Store,
   Truck,
 } from '@/components/icons'
 import { toast } from 'sonner'
-import { v2Chat, v2Sellers, v2Trust } from '@/lib/v2/client'
-import { formatMinor, formatRatingFromBp, parseMajorToMinor } from '@/lib/v2/money'
+import { createIdempotencyKey, v2Sellers, v2Trust } from '@/lib/v2/client'
+import { formatMinor, formatRatingFromBp, multiplyMinor } from '@/lib/v2/money'
 import { mainPhoto, smallPhoto } from '@/lib/v2/photos'
+import { shopName } from '@/lib/v2/shop-name'
+import { promotionEnd, reduction, unitPriceFor } from '@/lib/v2/prices'
 import type { DeliveryRate, ListingDetail, PublicSellerProfile, Review } from '@/lib/v2/types'
 import { useAuth } from '@/stores/auth'
 import { useCart } from '@/stores/cart'
 import { useFavorites } from '@/stores/favorites'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupChip } from '@/components/ui/radio-group'
-import {
-  Select as RadixSelect,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
-import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { categoryLabel } from './categories-meta'
+import { ContactDialog, type ContactPurpose } from './contact-dialog'
+import { FollowButton } from './follow-button'
+import { QuantityField } from './quantity-field'
+import { ReportDialog } from './report-dialog'
 import { ShareButtons } from './share-buttons'
 import {
   formatDateFr,
@@ -58,18 +38,23 @@ import {
   formatDeliveryFee,
   getFulfillmentLabel,
   getListingStatusLabel,
-  getListingTypeLabel,
   getSellerLevelLabel,
-  REPORT_REASONS,
 } from './v2-labels'
 
 const MAX_RATES_SHOWN = 6
+const FEW_LEFT = 5
+const MAX_QTY = 1000
+
+const quietLink =
+  'inline-flex min-h-9 items-center text-[13px] font-medium text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-accent hover:text-accent'
 
 export function BuyBox({
   listing,
+  questionCount,
   deliveryRates = [],
 }: {
   listing: ListingDetail
+  questionCount: number
   /** What the store charges to send a parcel, by city. */
   deliveryRates?: DeliveryRate[]
 }) {
@@ -87,28 +72,30 @@ export function BuyBox({
   const [variantMissing, setVariantMissing] = useState(false)
   const variant = variants.find((v) => v.id === variantId)
 
-  const [qty, setQty] = useState(1)
+  const [wantedQty, setQty] = useState(1)
+  const [adding, setAdding] = useState(false)
   const [sellerProfile, setSellerProfile] = useState<PublicSellerProfile | null>(null)
   const [reviews, setReviews] = useState<Review[]>([])
-
-  const [contactOpen, setContactOpen] = useState(false)
-  const [initialMessage, setInitialMessage] = useState('')
-  const [offerAmountInput, setOfferAmountInput] = useState('')
-  const [offerQty, setOfferQty] = useState(1)
-  const [contactSending, setContactSending] = useState(false)
-
-  const [reportOpen, setReportOpen] = useState(false)
-  const [reportReason, setReportReason] = useState<string>('fraud')
-  const [reportDetails, setReportDetails] = useState('')
-  const [reportSending, setReportSending] = useState(false)
+  const [contact, setContact] = useState<ContactPurpose | null>(null)
+  const [reporting, setReporting] = useState(false)
+  const buyButton = useRef<HTMLButtonElement>(null)
+  const buttonOnScreen = useOnScreen(buyButton)
 
   const ratesByCity =
     listing.currency === 'XAF' && listing.fulfillment_modes?.includes('shipping') ? deliveryRates : []
 
   const isOwner = Boolean(user && user.id === listing.seller_id)
   const available = listing.status === 'active' && listing.stock_qty > 0
-  const maxQty = Math.max(1, variant?.stock_qty ?? (variants.length > 0 ? 1 : listing.stock_qty))
+  const stock = variant?.stock_qty ?? listing.stock_qty
+  const maxQty = Math.max(1, Math.min(stock, MAX_QTY))
+  const qty = Math.min(wantedQty, maxQty)
   const photo = smallPhoto(mainPhoto(listing.media))
+
+  const off = reduction(listing)
+  const tiers = (listing.quantity_prices ?? []).filter((t) => t.price_minor < listing.price_minor)
+  const unitPrice = unitPriceFor(listing.price_minor, tiers, qty)
+  const steps = [{ min_qty: 1, price_minor: listing.price_minor }, ...tiers]
+  const reached = steps.filter((s) => qty >= s.min_qty).length - 1
 
   useEffect(() => {
     let active = true
@@ -118,7 +105,7 @@ export function BuyBox({
         if (active) setSellerProfile(res)
       })
       .catch(() => {
-        // Fallback silently to SSR seller summary.
+        // The page already has a summary of the seller.
       })
 
     v2Trust
@@ -127,7 +114,7 @@ export function BuyBox({
         if (active) setReviews(res.reviews ?? [])
       })
       .catch(() => {
-        // Ignore review loading failures on detail card.
+        // The page is complete without the latest reviews.
       })
 
     return () => {
@@ -135,21 +122,34 @@ export function BuyBox({
     }
   }, [listing.seller_id])
 
-  const sellerName =
-    sellerProfile?.business_name || sellerProfile?.display_name || listing.seller.display_name
+  const person = listing.seller.display_name
+  const sellerName = sellerProfile ? shopName(sellerProfile) : person
   const sellerRatingBp = sellerProfile?.rating_avg_bp ?? listing.seller.rating_avg_bp
   const sellerRatingCount = sellerProfile?.rating_count ?? listing.seller.rating_count
-  const sellerVerification =
-    sellerProfile?.verification_status ?? listing.seller.verification_status
+  const verified = (sellerProfile?.verification_status ?? listing.seller.verification_status) === 'verified'
   const sellerTier = sellerProfile?.tier ?? listing.seller.tier
+  const shopHref = `/boutique/${encodeURIComponent(listing.seller_id)}`
+
+  /** Shows what is missing before the article can be bought. */
+  function optionChosen(): boolean {
+    if (variants.length === 0 || variant) return true
+    setVariantMissing(true)
+    document.getElementById(`option-${inStock[0]?.id}`)?.focus()
+    return false
+  }
+
+  function handleBuyNow() {
+    if (!available || !optionChosen()) return
+    const params = new URLSearchParams({ article: listing.id })
+    if (variant) params.set('option', variant.id)
+    params.set('quantite', String(qty))
+    params.set('achat', createIdempotencyKey())
+    router.push(`/checkout?${params}`)
+  }
 
   async function handleAddToCart() {
-    if (!available) return
-    if (variants.length > 0 && !variant) {
-      setVariantMissing(true)
-      document.getElementById(`option-${inStock[0]?.id}`)?.focus()
-      return
-    }
+    if (!available || !optionChosen()) return
+    setAdding(true)
     try {
       await addItem(
         {
@@ -165,16 +165,16 @@ export function BuyBox({
           currency: listing.currency,
           listPriceMinor: listing.price_minor,
           unitPriceMinor: listing.price_minor,
-          stockQty: variant?.stock_qty ?? listing.stock_qty,
+          quantityPrices: tiers,
+          stockQty: stock,
           listingStatus: listing.status,
         },
         qty,
       )
-      toast.success('Ajouté au panier', {
-        description: variant ? `${listing.title} (${variant.label})` : listing.title,
-      })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Ajout au panier impossible.')
+    } finally {
+      setAdding(false)
     }
   }
 
@@ -204,184 +204,82 @@ export function BuyBox({
     action()
   }
 
-  async function handleContactSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (authStatus !== 'authenticated') {
-      router.push(`/auth/login?next=${encodeURIComponent(pathname)}`)
-      return
-    }
-
-    let parsedOfferMinor: number | null = null
-    if (offerAmountInput.trim()) {
-      try {
-        parsedOfferMinor = parseMajorToMinor(offerAmountInput, listing.currency)
-        if (parsedOfferMinor <= 0) {
-          toast.error("Le montant de l'offre doit être supérieur à 0.")
-          return
-        }
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Montant invalide.')
-        return
-      }
-    }
-
-    setContactSending(true)
-    try {
-      const conv = await v2Chat.startConversation({ listing_id: listing.id })
-      if (initialMessage.trim()) {
-        await v2Chat.sendMessage(conv.id, {
-          body: initialMessage.trim(),
-          kind: 'text',
-        })
-      }
-      if (parsedOfferMinor !== null) {
-        await v2Chat.makeOffer(conv.id, {
-          amount_minor: parsedOfferMinor,
-          currency: listing.currency,
-          qty: Math.max(1, Math.min(offerQty, maxQty)),
-        })
-      }
-      setContactOpen(false)
-      setInitialMessage('')
-      setOfferAmountInput('')
-      toast.success(
-        parsedOfferMinor !== null ? 'Message et offre envoyés' : 'Conversation ouverte',
-      )
-      router.push(`/messages?conversation=${encodeURIComponent(conv.id)}`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Impossible de contacter le vendeur.')
-    } finally {
-      setContactSending(false)
-    }
-  }
-
-  async function handleReportSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (authStatus !== 'authenticated') {
-      router.push(`/auth/login?next=${encodeURIComponent(pathname)}`)
-      return
-    }
-    setReportSending(true)
-    try {
-      await v2Trust.createReport({
-        target_type: 'listing',
-        target_id: listing.id,
-        reason: reportReason,
-        details: reportDetails.trim() || undefined,
-      })
-      setReportOpen(false)
-      setReportDetails('')
-      toast.success('Signalement envoyé. Merci de votre vigilance.')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Signalement impossible.')
-    } finally {
-      setReportSending(false)
-    }
-  }
-
   return (
     <div className="space-y-5 lg:sticky lg:top-24">
-      <div className="rounded-2xl bg-[#f6f7f5] p-6">
-        <div className="flex flex-wrap items-center gap-2">
-          {listing.category && (
-            <Link
-              href={`/categories/${encodeURIComponent(listing.category.slug)}`}
-              className="text-xs font-medium text-muted-foreground hover:text-foreground"
-            >
-              {categoryLabel(listing.category)}
-            </Link>
-          )}
-          <Badge variant="outline" className="border-0 bg-white text-[11px] text-foreground shadow-xs">
-            {getConditionLabel(listing.condition)}
-          </Badge>
-          <Badge variant="secondary" className="bg-white/80 text-[11px] text-foreground/85">
-            {getListingTypeLabel(listing.listing_type)}
-          </Badge>
-          {listing.is_negotiable && (
-            <Badge className="border-0 bg-accent/12 text-[11px] text-accent hover:bg-accent/12">
-              <Handshake size={12} className="mr-1" aria-hidden="true" />
-              Prix négociable
-            </Badge>
-          )}
-        </div>
-
-        <h1 className="mt-3 text-2xl font-semibold leading-tight tracking-[-0.02em] text-foreground md:text-[28px]">
+      <div className="rounded-2xl bg-[#f6f7f5] p-5 sm:p-6">
+        <h1 className="text-2xl font-semibold leading-tight tracking-[-0.02em] text-foreground md:text-[28px]">
           {listing.title}
         </h1>
 
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+        <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{getConditionLabel(listing.condition)}</span>
           <span className="inline-flex items-center gap-1.5">
             <MapPin size={15} accent="var(--accent)" aria-hidden="true" />
             {[listing.district, listing.city].filter(Boolean).join(', ')}
           </span>
-        </div>
+        </p>
 
-        <div className="mt-5 flex flex-wrap items-center gap-3">
+        <div className="mt-5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="font-mono text-3xl font-semibold tracking-tight text-foreground tabular-nums">
             {formatMinor(listing.price_minor, listing.currency)}
           </span>
-          <Badge className={cn('border-0 text-xs', available ? 'bg-accent/12 text-accent' : 'bg-white text-muted-foreground')}>
-            {available
-              ? `${variant?.stock_qty ?? listing.stock_qty} en stock`
-              : getListingStatusLabel(listing.status)}
-          </Badge>
+          {off !== null && listing.regular_price_minor && (
+            <>
+              <s className="font-mono text-base text-muted-foreground tabular-nums">
+                <span className="sr-only">au lieu de </span>
+                {formatMinor(listing.regular_price_minor, listing.currency)}
+              </s>
+              <span className="font-mono text-base font-semibold text-accent tabular-nums">-{off} %</span>
+            </>
+          )}
         </div>
+        {off !== null && listing.promo_ends_at && (
+          <p className="mt-1 text-[13px] text-muted-foreground">
+            Promotion jusqu&apos;au {promotionEnd(listing.promo_ends_at)}
+          </p>
+        )}
 
-        {(listing.fulfillment_modes?.length ?? 0) > 0 && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {listing.fulfillment_modes?.map((mode) => (
-              <span
-                key={mode}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-foreground shadow-xs"
-              >
-                {mode === 'pickup' ? (
-                  <Package size={14} accent="var(--accent)" aria-hidden="true" />
-                ) : (
-                  <Truck size={14} accent="var(--accent)" aria-hidden="true" />
-                )}
-                {getFulfillmentLabel(mode)}
-                {mode === 'local_delivery' && (
-                  <span className="text-muted-foreground tabular-nums">
-                    {formatDeliveryFee(listing.local_delivery_fee_minor, listing.currency)}
-                  </span>
-                )}
-                {mode === 'shipping' && ratesByCity.length === 0 && (
-                  <span className="text-muted-foreground tabular-nums">
-                    {formatDeliveryFee(listing.shipping_fee_minor, listing.currency)}
-                  </span>
-                )}
-              </span>
-            ))}
+        {tiers.length > 0 && (
+          <div className="mt-4">
+            <p id="tiers-label" className="text-sm font-medium">
+              Prix par quantité
+            </p>
+            <ul aria-labelledby="tiers-label" className="mt-1.5 divide-y divide-foreground/8 border-t border-foreground/8">
+              {steps.map((step, i) => {
+                const last = steps[i + 1] ? steps[i + 1].min_qty - 1 : null
+                const current = i === reached
+                return (
+                  <li key={step.min_qty}>
+                    <button
+                      type="button"
+                      onClick={() => setQty(step.min_qty)}
+                      disabled={!available || isOwner || step.min_qty > maxQty}
+                      aria-pressed={current}
+                      className={cn(
+                        'flex min-h-10 w-full items-center justify-between gap-4 text-sm transition-colors enabled:hover:text-accent disabled:cursor-default',
+                        current ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                      )}
+                    >
+                      <span className="tabular-nums">
+                        {last === null
+                          ? `${step.min_qty} et plus`
+                          : last === step.min_qty
+                            ? step.min_qty
+                            : `${step.min_qty} à ${last}`}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {formatMinor(step.price_minor, listing.currency)}
+                        <span className="font-sans font-normal text-muted-foreground"> l&apos;unité</span>
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
           </div>
         )}
 
-        {ratesByCity.length > 0 && (
-          <div className="mt-4 text-sm">
-            <p className="font-medium">Frais d'expédition</p>
-            <dl className="mt-1.5 space-y-1 text-muted-foreground">
-              {ratesByCity.slice(0, MAX_RATES_SHOWN).map((r) => (
-                <div key={r.city} className="flex justify-between gap-4">
-                  <dt>{r.city}</dt>
-                  <dd className="tabular-nums">{formatDeliveryFee(r.fee_minor, 'XAF')}</dd>
-                </div>
-              ))}
-              {ratesByCity.length > MAX_RATES_SHOWN && (
-                <div className="flex justify-between gap-4">
-                  <dt>{ratesByCity.length - MAX_RATES_SHOWN} autres villes</dt>
-                  <dd>Prix à la commande</dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-4">
-                <dt>Ailleurs</dt>
-                <dd className="tabular-nums">
-                  {formatDeliveryFee(listing.shipping_fee_minor, listing.currency)}
-                </dd>
-              </div>
-            </dl>
-          </div>
-        )}
-
-        <Separator className="my-5 bg-foreground/8" />
+        <Separator className={cn('mb-5 bg-foreground/8', tiers.length === 0 && 'mt-5')} />
 
         {variants.length > 0 && (
           <div className="mb-5">
@@ -393,7 +291,6 @@ export function BuyBox({
               onValueChange={(id) => {
                 setVariantId(id)
                 setVariantMissing(false)
-                setQty((q) => Math.min(q, Math.max(1, variants.find((v) => v.id === id)?.stock_qty ?? 1)))
               }}
               disabled={!available || isOwner}
               aria-labelledby="options-label"
@@ -409,38 +306,9 @@ export function BuyBox({
             </RadioGroup>
             {variantMissing && (
               <p id="options-error" role="alert" className="mt-2 text-sm text-destructive">
-                Choisissez une option avant d'ajouter l'article au panier.
+                Choisissez d&apos;abord une option.
               </p>
             )}
-          </div>
-        )}
-
-        {available && !isOwner && (
-          <div className="mb-4 flex items-center gap-4">
-            <span className="text-sm font-medium">Quantité</span>
-            <div className="flex items-center rounded-full bg-white shadow-xs">
-              <button
-                type="button"
-                aria-label="Diminuer la quantité"
-                onClick={() => setQty((q) => Math.max(1, q - 1))}
-                className="flex h-9 w-9 items-center justify-center rounded-l-full text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
-                disabled={qty <= 1}
-              >
-                <Minus size={15} aria-hidden="true" />
-              </button>
-              <span className="w-8 text-center font-mono text-sm font-semibold tabular-nums" aria-live="polite">
-                {qty}
-              </span>
-              <button
-                type="button"
-                aria-label="Augmenter la quantité"
-                onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
-                disabled={qty >= maxQty}
-                className="flex h-9 w-9 items-center justify-center rounded-r-full text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
-              >
-                <Plus size={15} aria-hidden="true" />
-              </button>
-            </div>
           </div>
         )}
 
@@ -448,274 +316,272 @@ export function BuyBox({
           <Button asChild size="lg" variant="outline" className="w-full rounded-full border-0 bg-white shadow-xs">
             <Link href="/vendeur/produits">Gérer mon annonce</Link>
           </Button>
-        ) : (
-          <div className="space-y-2.5">
-            <div className="flex gap-2.5">
-              <Button
-                onClick={handleAddToCart}
-                disabled={!available}
-                size="lg"
-                className="h-11 flex-1 rounded-full bg-accent text-sm font-medium text-accent-foreground hover:bg-accent/90"
-              >
-                <ShoppingBag size={16} aria-hidden="true" />
-                {available ? 'Ajouter au panier' : getListingStatusLabel(listing.status)}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-lg"
-                className="h-11 w-11 rounded-full border-0 bg-white shadow-xs hover:bg-white/80"
-                onClick={handleFav}
-                aria-label={isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}
-                aria-pressed={isFav}
-              >
-                <Heart
-                  size={18}
-                  color={isFav ? 'var(--accent)' : undefined}
-                  fill={isFav ? 'var(--accent)' : 'none'}
-                  aria-hidden="true"
-                />
-              </Button>
+        ) : available ? (
+          <>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+              <div className="flex items-center gap-3">
+                {maxQty > 1 && <QuantityField value={qty} max={maxQty} onChange={setQty} />}
+                <p className={cn('text-[13px]', stock <= FEW_LEFT ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+                  {stock === 1
+                    ? "Il n'en reste qu'un"
+                    : stock <= FEW_LEFT
+                      ? `Il en reste ${stock}`
+                      : `${stock} en stock`}
+                </p>
+              </div>
+              {qty > 1 && (
+                <p className="text-right text-[13px] text-muted-foreground" aria-live="polite">
+                  Total{' '}
+                  <span className="font-mono text-lg font-semibold text-foreground tabular-nums">
+                    {formatMinor(multiplyMinor(unitPrice, qty), listing.currency)}
+                  </span>
+                </p>
+              )}
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="h-11 w-full rounded-full border-0 bg-white text-sm font-medium text-foreground shadow-xs hover:bg-white/80"
-              onClick={() => requireAuth(() => setContactOpen(true))}
-            >
-              <MessageSquare size={16} accent="var(--accent)" aria-hidden="true" />
-              {listing.is_negotiable
-                ? 'Contacter / Faire une offre'
-                : 'Contacter le vendeur'}
-            </Button>
+            <div className="space-y-2.5">
+              <Button
+                ref={buyButton}
+                onClick={handleBuyNow}
+                size="lg"
+                className="h-12 w-full rounded-full bg-accent text-[15px] font-semibold text-accent-foreground hover:bg-accent/90"
+              >
+                Acheter maintenant
+              </Button>
+              <div className="flex gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  onClick={handleAddToCart}
+                  disabled={adding}
+                  className="h-12 flex-1 rounded-full border-0 bg-white text-sm font-medium text-foreground shadow-xs hover:bg-white/80"
+                >
+                  <ShoppingBag size={16} accent="var(--accent)" aria-hidden="true" />
+                  Ajouter au panier
+                </Button>
+                <FavouriteButton active={isFav} onClick={handleFav} />
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-sm">
+              <span className="font-semibold">{listing.stock_qty === 0 ? 'Épuisé' : getListingStatusLabel(listing.status)}.</span>{' '}
+              <span className="text-muted-foreground">
+                {isFav
+                  ? "Vous serez averti s'il revient en stock."
+                  : "Ajoutez-le à vos favoris pour être averti s'il revient."}
+              </span>
+            </p>
+            <FavouriteButton active={isFav} onClick={handleFav} />
           </div>
         )}
 
-        {available && <ShareButtons listing={listing} quiet={!isOwner} className="mt-2.5" />}
+        {!isOwner && available && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-5">
+            <a href="#questions" className={quietLink}>
+              {questionCount > 0
+                ? `Lire ${questionCount === 1 ? 'la question' : `les ${questionCount} questions`}`
+                : 'Poser une question'}
+            </a>
+            {listing.is_negotiable && (
+              <button type="button" className={quietLink} onClick={() => requireAuth(() => setContact('offer'))}>
+                Proposer un prix
+              </button>
+            )}
+          </div>
+        )}
 
-        <div className="mt-5 flex items-start gap-2.5 rounded-xl bg-white/80 p-3.5 text-xs text-muted-foreground">
+        {(listing.fulfillment_modes?.length ?? 0) > 0 && (
+          <dl className="mt-4 space-y-2 border-t border-foreground/8 pt-4 text-sm">
+            {listing.fulfillment_modes?.map((mode) => {
+              const Icon = mode === 'pickup' ? Package : Truck
+              return (
+                <div key={mode} className="flex items-center justify-between gap-4">
+                  <dt className="inline-flex items-center gap-2">
+                    <Icon size={16} accent="var(--accent)" aria-hidden="true" />
+                    {getFulfillmentLabel(mode)}
+                  </dt>
+                  <dd className="text-muted-foreground tabular-nums">
+                    {mode === 'pickup'
+                      ? 'Gratuit'
+                      : mode === 'local_delivery'
+                        ? formatDeliveryFee(listing.local_delivery_fee_minor, listing.currency)
+                        : ratesByCity.length === 0 && formatDeliveryFee(listing.shipping_fee_minor, listing.currency)}
+                  </dd>
+                </div>
+              )
+            })}
+            {ratesByCity.slice(0, MAX_RATES_SHOWN).map((r) => (
+              <div key={r.city} className="flex justify-between gap-4 pl-6 text-[13px] text-muted-foreground">
+                <dt>{r.city}</dt>
+                <dd className="tabular-nums">{formatDeliveryFee(r.fee_minor, 'XAF')}</dd>
+              </div>
+            ))}
+            {ratesByCity.length > MAX_RATES_SHOWN && (
+              <div className="flex justify-between gap-4 pl-6 text-[13px] text-muted-foreground">
+                <dt>{ratesByCity.length - MAX_RATES_SHOWN} autres villes</dt>
+                <dd>Prix à la commande</dd>
+              </div>
+            )}
+            {ratesByCity.length > 0 && (
+              <div className="flex justify-between gap-4 pl-6 text-[13px] text-muted-foreground">
+                <dt>Ailleurs</dt>
+                <dd className="tabular-nums">{formatDeliveryFee(listing.shipping_fee_minor, listing.currency)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+
+        <p className="mt-4 flex items-start gap-2.5 border-t border-foreground/8 pt-4 text-[13px] leading-relaxed text-muted-foreground">
           <ShieldCheck size={16} accent="var(--accent)" className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>
-            Le vendeur reçoit l'argent seulement après la remise, confirmée par votre code PIN.
-          </span>
-        </div>
+          Le vendeur reçoit l&apos;argent seulement après la remise, confirmée par votre code PIN.
+        </p>
+
+        {available && <ShareButtons listing={listing} quiet={!isOwner} className="mt-3" />}
       </div>
 
-      {/* Seller Card */}
-      <div className="rounded-2xl bg-[#f6f7f5] p-5">
+      <div className="rounded-2xl bg-[#f6f7f5] p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-foreground shadow-xs">
-              <Store size={20} accent="var(--accent)" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="font-semibold text-foreground">{sellerName}</p>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                  <Star size={13} color="var(--accent)" fill="var(--accent)" aria-hidden="true" />
-                  {sellerRatingCount > 0
-                    ? `${formatRatingFromBp(sellerRatingBp)} (${sellerRatingCount} avis)`
-                    : 'Nouveau vendeur'}
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-semibold">
+              <Link href={shopHref} className="truncate text-foreground hover:text-accent">
+                {sellerName}
+              </Link>
+              {verified && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-accent">
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  {getSellerLevelLabel(sellerTier)}
                 </span>
-                {sellerVerification !== 'verified' && (
-                  <span>· {getSellerLevelLabel(sellerTier)}</span>
-                )}
-              </div>
-            </div>
+              )}
+            </p>
+            {sellerName !== person && <p className="mt-0.5 text-[13px] text-muted-foreground">Tenue par {person}</p>}
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground">
+              {sellerRatingCount > 0 ? (
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <Star size={13} color="var(--accent)" fill="var(--accent)" aria-hidden="true" />
+                  {formatRatingFromBp(sellerRatingBp)} ({sellerRatingCount} avis)
+                </span>
+              ) : (
+                <span>Nouveau vendeur</span>
+              )}
+              {Boolean(sellerProfile?.follower_count) && (
+                <span className="tabular-nums">
+                  · {sellerProfile!.follower_count} abonné{sellerProfile!.follower_count > 1 ? 's' : ''}
+                </span>
+              )}
+            </p>
           </div>
-          {sellerVerification === 'verified' && (
-            <Badge className="border-0 bg-accent/12 text-xs text-accent hover:bg-accent/12">
-              <ShieldCheck size={12} className="mr-1" aria-hidden="true" />
-              {getSellerLevelLabel(sellerTier)}
-            </Badge>
-          )}
+          <FollowButton
+            seller={{ seller_id: listing.seller_id, name: sellerName, city: sellerProfile?.city, verified, active_listings: 0 }}
+            onChange={(following) =>
+              setSellerProfile((p) => p && { ...p, follower_count: Math.max(0, p.follower_count + (following ? 1 : -1)) })
+            }
+            className="shrink-0"
+          />
         </div>
 
-        {(sellerProfile?.bio || listing.store?.name) && (
-          <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-            {listing.store?.name && (
-              <p>
-                Boutique : <span className="font-medium text-foreground">{listing.store.name}</span>
-              </p>
-            )}
-            {sellerProfile?.bio && <p className="line-clamp-3">{sellerProfile.bio}</p>}
-          </div>
+        {sellerProfile?.bio && (
+          <p className="mt-3 line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">{sellerProfile.bio}</p>
         )}
 
         {reviews.length > 0 && (
-          <div className="mt-4 space-y-2 border-t border-foreground/8 pt-3">
-            <p className="text-[11px] font-semibold text-muted-foreground">
-              Derniers avis vérifiés
-            </p>
+          <ul aria-label="Derniers avis vérifiés" className="mt-4 divide-y divide-foreground/8 border-t border-foreground/8 text-[13px]">
             {reviews.map((rev) => (
-              <div key={rev.id} className="rounded-xl bg-white p-3 text-xs">
+              <li key={rev.id} className="py-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-0.5">
+                  <span className="inline-flex items-center gap-0.5" role="img" aria-label={`${rev.rating} sur 5`}>
                     {Array.from({ length: rev.rating }).map((_, idx) => (
                       <Star key={idx} size={12} color="var(--accent)" fill="var(--accent)" aria-hidden="true" />
                     ))}
                   </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {formatDateFr(rev.created_at)}
-                  </span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{formatDateFr(rev.created_at)}</span>
                 </div>
                 {rev.comment && <p className="mt-1 text-foreground/90">{rev.comment}</p>}
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
 
-        {!isOwner && (
-          <div className="mt-4 flex justify-end border-t border-foreground/8 pt-3">
-            <button
-              type="button"
-              onClick={() => requireAuth(() => setReportOpen(true))}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-destructive"
-            >
-              <Flag size={13} aria-hidden="true" />
-              Signaler cette annonce
-            </button>
-          </div>
-        )}
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 border-t border-foreground/8 pt-3">
+          <Link href={shopHref} className={quietLink}>
+            Voir la boutique
+          </Link>
+          {!isOwner && (
+            <>
+              <button type="button" className={quietLink} onClick={() => requireAuth(() => setContact('message'))}>
+                Écrire au vendeur
+              </button>
+              <button
+                type="button"
+                onClick={() => requireAuth(() => setReporting(true))}
+                className="ml-auto inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-destructive"
+              >
+                <Flag size={13} aria-hidden="true" />
+                Signaler
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Contact / Offer Dialog */}
-      <Dialog open={contactOpen} onOpenChange={setContactOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Contacter le vendeur</DialogTitle>
-            <DialogDescription>
-              Posez une question ou proposez un prix pour {listing.title}. Les numéros et les liens
-              sont masqués avant le paiement.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleContactSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="contact-message">Message (optionnel si vous faites une offre)</Label>
-              <Textarea
-                id="contact-message"
-                rows={3}
-                value={initialMessage}
-                onChange={(e) => setInitialMessage(e.target.value)}
-                placeholder="Bonjour, cet article est-il toujours disponible ?"
-              />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
-              <div className="space-y-1.5">
-                <Label htmlFor="offer-amount">
-                  Offre de prix ({listing.currency}, optionnel)
-                </Label>
-                <Input
-                  id="offer-amount"
-                  inputMode="decimal"
-                  value={offerAmountInput}
-                  onChange={(e) => setOfferAmountInput(e.target.value)}
-                  placeholder={`Ex: ${listing.price_minor}`}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="offer-qty">Quantité</Label>
-                <Input
-                  id="offer-qty"
-                  type="number"
-                  min={1}
-                  max={maxQty}
-                  value={offerQty}
-                  onChange={(e) => setOfferQty(Math.max(1, Number(e.target.value) || 1))}
-                />
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setContactOpen(false)}
-                disabled={contactSending}
-              >
-                Annuler
-              </Button>
-              <Button
-                type="submit"
-                disabled={
-                  contactSending || (!initialMessage.trim() && !offerAmountInput.trim())
-                }
-              >
-                {contactSending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Envoi
-                  </>
-                ) : (
-                  'Envoyer et ouvrir la messagerie'
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Report Dialog */}
-      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Signaler cette annonce</DialogTitle>
-            <DialogDescription>
-              Notre équipe examinera votre signalement.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleReportSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>Motif</Label>
-              <RadixSelect value={reportReason} onValueChange={setReportReason}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {REPORT_REASONS.map((r) => (
-                    <SelectItem key={r.value} value={r.value}>
-                      {r.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </RadixSelect>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="report-details">Précisions (optionnel)</Label>
-              <Textarea
-                id="report-details"
-                rows={3}
-                value={reportDetails}
-                onChange={(e) => setReportDetails(e.target.value)}
-                placeholder="Décrivez le problème."
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setReportOpen(false)}
-                disabled={reportSending}
-              >
-                Annuler
-              </Button>
-              <Button type="submit" variant="destructive" disabled={reportSending}>
-                {reportSending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Envoi
-                  </>
-                ) : (
-                  'Envoyer le signalement'
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <ContactDialog
+        key={contact ?? 'closed'}
+        listing={listing}
+        purpose={contact}
+        maxQty={maxQty}
+        onClose={() => setContact(null)}
+      />
+      {available && !isOwner && !buttonOnScreen && (
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex items-center justify-between gap-4 border-t border-border bg-white px-4 py-2.5 md:hidden">
+          <p className="min-w-0 font-mono text-lg font-semibold tabular-nums">
+            {formatMinor(multiplyMinor(unitPrice, qty), listing.currency)}
+            {qty > 1 && <span className="block font-sans text-xs font-normal text-muted-foreground">pour {qty} articles</span>}
+          </p>
+          <Button
+            onClick={handleBuyNow}
+            className="h-11 shrink-0 rounded-full bg-accent px-7 text-[15px] font-semibold text-accent-foreground hover:bg-accent/90"
+          >
+            Acheter
+          </Button>
+        </div>
+      )}
+      <ReportDialog target={reporting ? { type: 'listing', id: listing.id } : null} onClose={() => setReporting(false)} />
     </div>
+  )
+}
+
+/** Whether an element is on the screen. True until it is measured, so that nothing flashes. */
+function useOnScreen(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [onScreen, setOnScreen] = useState(true)
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const observer = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [ref])
+  return onScreen
+}
+
+function FavouriteButton({ active, onClick }: { active: boolean; onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon-lg"
+      className="h-12 w-12 shrink-0 rounded-full border-0 bg-white shadow-xs hover:bg-white/80"
+      onClick={onClick}
+      aria-label={active ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+      aria-pressed={active}
+    >
+      <Heart
+        size={19}
+        color={active ? 'var(--accent)' : undefined}
+        fill={active ? 'var(--accent)' : 'none'}
+        aria-hidden="true"
+      />
+    </Button>
   )
 }

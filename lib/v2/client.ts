@@ -1,16 +1,16 @@
 import type {
   AccountDeletionStatus,
-  AppNotification,
   ActionConfirmation,
   ActivateRequestBody,
   ActivateResponse,
   AddCartItemInputBody,
   AddressesOutputBody,
   AdminRefund,
+  AdminReport,
   AdminReturn,
   AdminReturnFilter,
-  AdminReport,
   AdminUserDetail,
+  AppNotification,
   BalancesOutputBody,
   CartView,
   Category,
@@ -36,8 +36,10 @@ import type {
   DeliveryAddress,
   DeliveryLink,
   DeliveryRate,
+  DirectItem,
   DisputeInputBody,
   EscrowHold,
+  FollowedSeller,
   FulfillmentMode,
   HandoffPINInfo,
   ListAdminDisputesOutputBody,
@@ -55,13 +57,16 @@ import type {
   ListingMedia,
   ListingModerationResult,
   ListingPage,
+  ListingQuestion,
   ListingSearchParams,
+  ListingSummary,
   ListOrdersOutputBody,
   ListPayoutsOutputBody,
   ListReportsOutputBody,
   ListSavedSearchesOutputBody,
   ListStoresOutputBody,
   ListUsersOutputBody,
+  LoginMethods,
   LoginRequestBody,
   LogoutAllOutputBody,
   LogoutOutputBody,
@@ -71,9 +76,9 @@ import type {
   ModerateListingInputBody,
   OfferActionResult,
   Order,
-  LoginMethods,
-  OTPSendResult,
+  OrderReturn,
   OtpSendRequestBody,
+  OTPSendResult,
   OtpVerifyRequestBody,
   PatchAddressInputBody,
   PaymentMethodsOutputBody,
@@ -84,16 +89,16 @@ import type {
   PublicSellerProfile,
   PublicStoreView,
   RealtimeEvent,
-  OrderReturn,
+  ReceivedQuestion,
   RegisterRequestBody,
   RegistrationProof,
-  ReturnRequestBody,
   RelistListingInputBody,
   Report,
   ReportStatus,
   ReportTargetType,
   ResolveDisputeInputBody,
   ResolveReportInputBody,
+  ReturnRequestBody,
   Review,
   RevokeSessionOutputBody,
   SanitizedAuthResult,
@@ -117,6 +122,9 @@ import type {
   Store,
   SubmitReviewInputBody,
   Suborder,
+  Suggestions,
+  SupportMessage,
+  SupportMessageInput,
   UpdateCartItemInputBody,
   UpdateCategoryInputBody,
   UpdateListingInputBody,
@@ -128,10 +136,6 @@ import type {
   User,
   UserSummary,
   WalletEntriesOutputBody,
-  SupportMessage,
-  SupportMessageInput,
-  ListingSummary,
-  Suggestions,
 } from './types'
 import { NETWORK_ERROR, errorMessage } from './error-messages'
 
@@ -466,6 +470,12 @@ export const v2Catalog = {
     v2Fetch<Listing>('listings', { method: 'POST', body }),
   updateListing: (id: string, body: UpdateListingInputBody) =>
     v2Fetch<Listing>(`listings/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  promotions: (params?: { limit?: number; offset?: number }) =>
+    v2Fetch<ListingPage>('promotions', { query: params }),
+  startPromotion: (id: string, body: { price_minor: number; ends_at: string }) =>
+    v2Fetch<Listing>(`listings/${encodeURIComponent(id)}/promotion`, { method: 'PUT', body }),
+  endPromotion: (id: string) =>
+    v2Fetch<Listing>(`listings/${encodeURIComponent(id)}/promotion`, { method: 'DELETE' }),
   deleteListing: (id: string) =>
     v2Fetch<void>(`listings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   publishListing: (id: string) =>
@@ -489,6 +499,24 @@ export const v2Suggest = {
   recentlyViewed: (limit: number) => v2Fetch<{ items: ListingSummary[] | null }>('me/recently-viewed', { query: { limit } }),
   setEnabled: (enabled: boolean) => v2Fetch<void>('me/suggestions', { method: 'PUT', body: { enabled } }),
   eraseHistory: () => v2Fetch<void>('me/history', { method: 'DELETE' }),
+}
+
+export const v2Questions = {
+  list: (listingId: string, params?: { limit?: number; offset?: number }) =>
+    v2Fetch<{ questions: ListingQuestion[] | null; total: number }>(
+      `listings/${encodeURIComponent(listingId)}/questions`,
+      { query: params },
+    ),
+  ask: (listingId: string, question: string) =>
+    v2Fetch<ListingQuestion>(`listings/${encodeURIComponent(listingId)}/questions`, {
+      method: 'POST',
+      body: { question },
+    }),
+  answer: (id: string, answer: string) =>
+    v2Fetch<ListingQuestion>(`questions/${encodeURIComponent(id)}/answer`, { method: 'PUT', body: { answer } }),
+  remove: (id: string) => v2Fetch<void>(`questions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  received: (params: { answered: boolean; limit?: number; offset?: number }) =>
+    v2Fetch<{ questions: ReceivedQuestion[] | null; total: number }>('seller/questions', { query: params }),
 }
 
 const cartLinePath = (listingId: string, variantId?: string) =>
@@ -518,10 +546,11 @@ export const v2PaymentMethods = {
 }
 
 export const v2Checkout = {
-  preview: (fulfillmentMode?: FulfillmentMode, addressId?: string) =>
+  /** Prices the cart, or one article bought at once. */
+  preview: (item: DirectItem | undefined, fulfillmentMode?: FulfillmentMode, addressId?: string) =>
     v2Fetch<CheckoutPreview>('checkout/preview', {
       method: 'POST',
-      query: { fulfillment_mode: fulfillmentMode, delivery_address_id: addressId || undefined },
+      query: { ...item, fulfillment_mode: fulfillmentMode, delivery_address_id: addressId || undefined },
     }),
   createOrder: (body: CreateOrderInputBody, idempotencyKey?: string) =>
     v2Fetch<CheckoutResult>('checkout/orders', {
@@ -665,6 +694,13 @@ export const v2Trust = {
     v2Fetch<ListSavedSearchesOutputBody>('saved-searches', { query: params }),
   createSavedSearch: (body: CreateSavedSearchInputBody) =>
     v2Fetch<SavedSearch>('saved-searches', { method: 'POST', body }),
+  setSearchAlerts: (id: string, notify_enabled: boolean) =>
+    v2Fetch<SavedSearch>(`saved-searches/${encodeURIComponent(id)}`, { method: 'PATCH', body: { notify_enabled } }),
+  listFollowedSellers: () => v2Fetch<{ sellers: FollowedSeller[] | null }>('followed-sellers'),
+  followSeller: (sellerId: string) =>
+    v2Fetch<void>(`followed-sellers/${encodeURIComponent(sellerId)}`, { method: 'PUT' }),
+  unfollowSeller: (sellerId: string) =>
+    v2Fetch<void>(`followed-sellers/${encodeURIComponent(sellerId)}`, { method: 'DELETE' }),
   deleteSavedSearch: (id: string) =>
     v2Fetch<void>(`saved-searches/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listBlocks: () => v2Fetch<ListBlocksOutputBody>('blocks'),
@@ -719,6 +755,8 @@ export const v2Admin = {
       method: 'POST',
       body,
     }),
+  hideQuestion: (id: string, hidden: boolean, note?: string) =>
+    v2Fetch<void>(`admin/questions/${encodeURIComponent(id)}/moderate`, { method: 'POST', body: { hidden, note } }),
   listReports: (params?: {
     status?: ReportStatus
     target_type?: ReportTargetType

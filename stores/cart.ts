@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { v2Cart, V2ApiError } from '@/lib/v2/client'
 import { DEFAULT_CURRENCY, multiplyMinor, sumMinor } from '@/lib/v2/money'
-import type { CartView, CurrencyCode } from '@/lib/v2/types'
+import { unitPriceFor } from '@/lib/v2/prices'
+import type { CartView, CurrencyCode, QuantityPrice } from '@/lib/v2/types'
 
 /** What tells two lines apart: the listing and the chosen option. */
 export interface CartLineKey {
@@ -32,6 +33,9 @@ export interface CartLineItem extends CartLineKey {
   listingStatus?: string
   offerApplied: boolean
   offerId?: string
+  quantityPriceApplied?: boolean
+  /** Only before signing in: the server applies them to the account's cart. */
+  quantityPrices?: QuantityPrice[]
 }
 
 export interface AddCartLineInput extends CartLineKey {
@@ -45,6 +49,7 @@ export interface AddCartLineInput extends CartLineKey {
   currency?: CurrencyCode
   listPriceMinor?: number
   unitPriceMinor: number
+  quantityPrices?: QuantityPrice[]
   stockQty?: number
   listingStatus?: string
 }
@@ -101,6 +106,7 @@ function mapServerCart(view: CartView) {
       listingStatus: item.listing_status,
       offerApplied: item.offer_applied,
       offerId: item.offer_id,
+      quantityPriceApplied: item.quantity_price_applied,
     }
   })
 
@@ -114,6 +120,20 @@ function mapServerCart(view: CartView) {
 
 function computeGuestSubtotal(items: CartLineItem[]): number {
   return sumMinor(items.map((item) => item.lineTotalMinor))
+}
+
+/** Prices a cart that is not saved yet. As on the server, all the options of an article count together. */
+function priceGuestLines(items: CartLineItem[]): CartLineItem[] {
+  return items.map((item) => {
+    const together = items.reduce((sum, i) => (i.listingId === item.listingId ? sum + i.qty : sum), 0)
+    const unitPriceMinor = unitPriceFor(item.listPriceMinor, item.quantityPrices, together)
+    return {
+      ...item,
+      unitPriceMinor,
+      quantityPriceApplied: unitPriceMinor < item.listPriceMinor,
+      lineTotalMinor: multiplyMinor(unitPriceMinor, item.qty),
+    }
+  })
 }
 
 export const useCart = create<CartState>()(
@@ -218,12 +238,7 @@ export const useCart = create<CartState>()(
         if (existing) {
           items = get().items.map((i) => {
             if (!sameLine(i, input)) return i
-            const nextQty = i.qty + safeQty
-            return {
-              ...i,
-              qty: nextQty,
-              lineTotalMinor: multiplyMinor(i.unitPriceMinor, nextQty),
-            }
+            return { ...i, qty: i.qty + safeQty, listPriceMinor: input.listPriceMinor ?? i.listPriceMinor, quantityPrices: input.quantityPrices }
           })
         } else {
           items = [
@@ -246,9 +261,11 @@ export const useCart = create<CartState>()(
               stockQty: input.stockQty,
               listingStatus: input.listingStatus,
               offerApplied: false,
+              quantityPrices: input.quantityPrices,
             },
           ]
         }
+        items = priceGuestLines(items)
 
         set({
           items,
@@ -279,11 +296,7 @@ export const useCart = create<CartState>()(
           return
         }
 
-        const items = get().items.map((i) =>
-          sameLine(i, line)
-            ? { ...i, qty: safeQty, lineTotalMinor: multiplyMinor(i.unitPriceMinor, safeQty) }
-            : i,
-        )
+        const items = priceGuestLines(get().items.map((i) => (sameLine(i, line) ? { ...i, qty: safeQty } : i)))
         set({ items, subtotalMinor: computeGuestSubtotal(items), error: null })
       },
 
@@ -318,7 +331,7 @@ export const useCart = create<CartState>()(
           return
         }
 
-        const items = get().items.filter((i) => !sameLine(i, line))
+        const items = priceGuestLines(get().items.filter((i) => !sameLine(i, line)))
         set({
           items,
           currency: items[0]?.currency ?? get().currency,
