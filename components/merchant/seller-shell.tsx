@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
+  CommentAddIcon,
   LayoutDashboard,
   Package,
   ShoppingBag,
@@ -33,6 +34,7 @@ const NAV_ITEMS = [
   { href: '/vendeur', label: "Vue d'ensemble", icon: LayoutDashboard, exact: true },
   { href: '/vendeur/produits', label: 'Mes annonces', icon: Package },
   { href: '/vendeur/commandes', label: 'Commandes', icon: ShoppingBag },
+  { href: '/vendeur/questions', label: 'Questions', icon: CommentAddIcon },
   { href: '/vendeur/finances', label: 'Portefeuille', icon: Wallet },
   { href: '/vendeur/parametres', label: 'Ma boutique', icon: ShieldCheck },
 ]
@@ -218,13 +220,13 @@ export function SellerShell({ children }: { children: React.ReactNode }) {
 
         <div className="mt-4 border-t border-white/10 pt-4">
           <Link
-            href="/"
+            href={user ? `/boutique/${encodeURIComponent(user.id)}` : '/'}
             className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] text-white/60 transition-colors hover:bg-white/8 hover:text-white"
           >
             <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
               <ExternalLink className="h-[17px] w-[17px]" aria-hidden="true" />
             </span>
-            <span>Voir la boutique</span>
+            <span>Voir ma boutique</span>
           </Link>
         </div>
       </nav>

@@ -5,7 +5,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 export const metadata: Metadata = {
   title: 'FAQ',
   description:
-    "Payer, être livré, annuler, négocier ou vendre sur Dounia Market : les réponses aux questions fréquentes.",
+    "Payer, être livré, annuler ou vendre sur Dounia Market : les réponses aux questions fréquentes.",
 }
 
 const FAQ = [
@@ -30,8 +30,20 @@ const FAQ = [
     a: "Oui, pendant 7 jours après la remise. Demandez le retour depuis la page de la commande et expliquez pourquoi. Si le vendeur accepte, rendez-lui l'article : vous êtes remboursé dès qu'il l'a récupéré. S'il refuse et que vous n'êtes pas d'accord, écrivez-nous.",
   },
   {
-    q: 'Comment négocier le prix ?',
-    a: "Sur l'annonce, choisissez Contacter le vendeur et proposez votre prix. S'il accepte, l'article se met dans votre panier à ce prix.",
+    q: 'Dois-je discuter avec le vendeur avant de commander ?',
+    a: "Non. Choisissez la quantité, touchez Acheter maintenant et confirmez. Vous pouvez poser une question sous l'annonce ou écrire au vendeur si quelque chose n'est pas clair, mais ce n'est jamais obligatoire.",
+  },
+  {
+    q: "Est-ce moins cher si j'en prends plusieurs ?",
+    a: "Oui, quand l'annonce montre un Prix par quantité. Le prix de l'unité baisse tout seul dès que vous atteignez la quantité indiquée, toutes tailles et couleurs confondues.",
+  },
+  {
+    q: 'Puis-je proposer mon prix ?',
+    a: "Seulement si le vendeur l'accepte pour cette annonce : vous voyez alors Proposer un prix sous les boutons. S'il est d'accord, l'article se met dans votre panier à ce prix.",
+  },
+  {
+    q: 'Une promotion est-elle une vraie baisse ?',
+    a: "Le prix barré est celui que le vendeur demandait depuis au moins 7 jours. Après une promotion, il faut attendre 7 jours avant d'en lancer une autre.",
   },
   {
     q: 'Comment vendre ?',

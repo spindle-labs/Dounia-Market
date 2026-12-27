@@ -14,10 +14,12 @@ import {
   ShieldCheck,
   Star,
   Truck,
+  RotateCcw,
 } from '@/components/icons'
 import { toast } from 'sonner'
 import { v2Escrow, v2Orders, v2Trust } from '@/lib/v2/client'
 import { formatMinor } from '@/lib/v2/money'
+import { buyAgain } from '@/lib/v2/buy-again'
 import { usePendingOrder } from '@/lib/v2/use-pending-order'
 import type { EscrowHold, Order, Suborder } from '@/lib/v2/types'
 import { useAuth } from '@/stores/auth'
@@ -80,6 +82,7 @@ export default function CommandeDetailPage({ params }: { params: Promise<{ id: s
   const [escrows, setEscrows] = useState<Record<string, EscrowHold>>({})
   const [fetchState, setFetchState] = useState<'loading' | 'ready' | 'error'>('loading')
 
+  const [reordering, setReordering] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [cancelling, setCancelling] = useState(false)
 
@@ -161,6 +164,20 @@ export default function CommandeDetailPage({ params }: { params: Promise<{ id: s
     if (next.status === 'pending_payment') setOrder(next)
     else void loadOrder()
   })
+
+  async function handleBuyAgain() {
+    if (!order) return
+    setReordering(true)
+    try {
+      const { added, missing } = await buyAgain((order.suborders ?? []).flatMap((sub) => sub.items ?? []))
+      const left = missing.map((m) => `${m.title} : ${m.reason}`).join('. ')
+      if (added === 0) toast.error('Rien à remettre dans le panier', { description: left })
+      else if (left) toast.warning('Une partie est dans votre panier', { description: left })
+      else toast.success('Tout est dans votre panier, aux prix du jour')
+    } finally {
+      setReordering(false)
+    }
+  }
 
   async function handleCancelOrder() {
     if (!order) return
@@ -293,6 +310,12 @@ export default function CommandeDetailPage({ params }: { params: Promise<{ id: s
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <OrderStatusBadge status={order.status} />
+                {order.status !== 'pending_payment' && (
+                  <Button type="button" variant="outline" size="sm" onClick={handleBuyAgain} disabled={reordering}>
+                    <RotateCcw className={cn('h-3.5 w-3.5', reordering && 'animate-spin')} aria-hidden="true" />
+                    Racheter
+                  </Button>
+                )}
                 {canCancelOrder && (
                   <Button
                     type="button"
@@ -458,7 +481,7 @@ export default function CommandeDetailPage({ params }: { params: Promise<{ id: s
                               <p className="font-medium">{it.title_snapshot}</p>
                               <p className="text-xs text-muted-foreground tabular-nums">
                                 {it.qty} x {formatMinor(it.unit_price_minor, sub.currency)}
-                                {it.offer_id ? ' (offre négociée)' : ''}
+                                {it.offer_id ? ' (prix négocié)' : ''}
                               </p>
                             </div>
                             <span className="shrink-0 font-semibold tabular-nums">

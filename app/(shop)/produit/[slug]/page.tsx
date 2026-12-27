@@ -3,9 +3,10 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { buildUpstreamV2Url } from '@/lib/v2/server'
-import type { DeliveryRate, ListingDetail, ListingSummary } from '@/lib/v2/types'
+import type { DeliveryRate, ListingDetail, ListingQuestion, ListingSummary } from '@/lib/v2/types'
 import { ProductGallery } from '@/components/shop/product-gallery'
 import { BuyBox } from '@/components/shop/buy-box'
+import { ListingQuestions } from '@/components/shop/listing-questions'
 import { ProductCard } from '@/components/shop/product-card'
 import { RecordView } from '@/components/shop/record-view'
 import { categoryLabel } from '@/components/shop/categories-meta'
@@ -38,6 +39,20 @@ async function fetchDeliveryRatesSSR(storeId: string): Promise<DeliveryRate[]> {
     return ((await res.json()) as { rates: DeliveryRate[] | null }).rates ?? []
   } catch {
     return []
+  }
+}
+
+async function fetchQuestionsSSR(listingId: string): Promise<{ questions: ListingQuestion[]; total: number }> {
+  try {
+    const res = await fetch(buildUpstreamV2Url(`listings/${encodeURIComponent(listingId)}/questions`), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4_000),
+    })
+    if (!res.ok) return { questions: [], total: 0 }
+    const page = (await res.json()) as { questions: ListingQuestion[] | null; total: number }
+    return { questions: page.questions ?? [], total: page.total }
+  } catch {
+    return { questions: [], total: 0 } // The article can be bought without them.
   }
 }
 
@@ -98,9 +113,10 @@ export default async function ProductPage({ params }: PageProps) {
     .map((m) => m.public_url)
     .filter(Boolean)
 
-  const [similar, deliveryRates] = await Promise.all([
+  const [similar, deliveryRates, questions] = await Promise.all([
     fetchSimilarSSR(listing.id),
     fetchDeliveryRatesSSR(listing.store_id),
+    fetchQuestionsSSR(listing.id),
   ])
 
   return (
@@ -125,7 +141,7 @@ export default async function ProductPage({ params }: PageProps) {
 
       <div className="mt-5 grid gap-8 lg:grid-cols-2 lg:gap-12">
         <ProductGallery images={images} title={listing.title} />
-        <BuyBox listing={listing} deliveryRates={deliveryRates} />
+        <BuyBox listing={listing} questionCount={questions.total} deliveryRates={deliveryRates} />
       </div>
 
       {listing.description && (
@@ -136,6 +152,13 @@ export default async function ProductPage({ params }: PageProps) {
           </p>
         </section>
       )}
+
+      <ListingQuestions
+        listingId={listing.id}
+        sellerId={listing.seller_id}
+        onSale={listing.status === 'active'}
+        initial={questions}
+      />
 
       {similar.length > 0 && (
         <section className="mt-14">

@@ -32,6 +32,7 @@ import type {
   ListingCondition,
   ListingType,
   ListingVariantInput,
+  QuantityPrice,
   Store,
 } from '@/lib/v2/types'
 import {
@@ -49,6 +50,11 @@ import {
   totalStock,
   type OptionDraft,
 } from '@/components/merchant/options-field'
+import {
+  parseQuantityPrices,
+  QuantityPricesField,
+  type QuantityPriceDraft,
+} from '@/components/merchant/quantity-prices-field'
 import { categoryLabel } from '@/components/shop/categories-meta'
 import { Button } from '@/components/ui/button'
 import { CityField } from '@/components/ui/city-field'
@@ -89,6 +95,7 @@ export default function NewProductPage() {
   const [priceInput, setPriceInput] = useState('')
   const [stockQty, setStockQty] = useState('1')
   const [options, setOptions] = useState<OptionDraft[]>([])
+  const [quantityPrices, setQuantityPrices] = useState<QuantityPriceDraft[]>([])
   const [isNegotiable, setIsNegotiable] = useState(false)
   const [fulfillmentModes, setFulfillmentModes] = useState<FulfillmentMode[]>([
     'pickup',
@@ -219,6 +226,14 @@ export default function NewProductPage() {
       return
     }
 
+    let prices: QuantityPrice[] = []
+    try {
+      prices = parseQuantityPrices(quantityPrices, priceMinor, currency)
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Prix par quantité invalides.'))
+      return
+    }
+
     let variants: ListingVariantInput[] = []
     try {
       variants = parseOptions(options)
@@ -245,6 +260,7 @@ export default function NewProductPage() {
         currency,
         stock_qty: parsedStock,
         variants: variants.length > 0 ? variants : undefined,
+        quantity_prices: prices.length > 0 ? prices : undefined,
         is_negotiable: isNegotiable,
         fulfillment_modes: fulfillmentModes,
         ...feeFields,
@@ -490,12 +506,13 @@ export default function NewProductPage() {
             </div>
 
             <OptionsField options={options} onChange={setOptions} />
+            <QuantityPricesField prices={quantityPrices} currency={currency} onChange={setQuantityPrices} />
 
             <div className="flex items-center justify-between rounded-lg border border-border bg-secondary/20 p-3.5">
               <div>
                 <p className="text-sm font-medium text-foreground">Prix négociable</p>
                 <p className="text-xs text-muted-foreground">
-                  Permet aux acheteurs d'envoyer une offre directement dans la messagerie intégrée.
+                  Les acheteurs peuvent vous proposer un autre prix. Sans cela, ils commandent au prix affiché.
                 </p>
               </div>
               <Switch

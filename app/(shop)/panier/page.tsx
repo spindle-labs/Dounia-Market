@@ -114,6 +114,7 @@ export default function CartPage() {
                       <span className="tabular-nums">
                         {formatMinor(item.unitPriceMinor, item.currency)} l'unité
                       </span>
+                      {item.quantityPriceApplied && <span className="font-medium text-accent">Prix par quantité</span>}
                       {item.offerApplied && (
                         <Badge
                           variant="outline"

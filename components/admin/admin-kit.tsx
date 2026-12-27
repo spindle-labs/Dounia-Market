@@ -100,6 +100,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   message: 'Message',
   order: 'Commande',
   payout: 'Retrait',
+  question: 'Question',
   refund: 'Remboursement',
   report: 'Signalement',
   return: 'Retour',

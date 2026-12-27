@@ -91,6 +91,9 @@ export function CartDrawer() {
                         <p className="text-sm font-semibold text-primary tabular-nums">
                           {formatMinor(item.unitPriceMinor, item.currency)}
                         </p>
+                        {item.quantityPriceApplied && (
+                          <span className="text-xs font-medium text-accent">Prix par quantité</span>
+                        )}
                         {item.offerApplied && (
                           <Badge
                             variant="outline"

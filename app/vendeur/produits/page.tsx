@@ -10,6 +10,7 @@ import {
   Trash2,
   Pencil,
   ExternalLink,
+  FeePercentIcon,
   Rocket,
   CheckCircle2,
   RotateCcw,
@@ -37,6 +38,7 @@ import type {
   ListingSummary,
   ListingType,
   ListingVariantInput,
+  QuantityPrice,
 } from '@/lib/v2/types'
 import {
   ALL_CONDITIONS,
@@ -62,6 +64,13 @@ import {
   totalStock,
   type OptionDraft,
 } from '@/components/merchant/options-field'
+import { PromotionDialog } from '@/components/merchant/promotion-dialog'
+import {
+  parseQuantityPrices,
+  QuantityPricesField,
+  toQuantityPriceDrafts,
+  type QuantityPriceDraft,
+} from '@/components/merchant/quantity-prices-field'
 import { ShareDialog } from '@/components/merchant/share-dialog'
 import { categoryLabel } from '@/components/shop/categories-meta'
 import { Button } from '@/components/ui/button'
@@ -117,6 +126,16 @@ function isPublic(l: ListingSummary): boolean {
   return l.status === 'active' && l.moderation_status === 'approved' && l.stock_qty > 0
 }
 
+function PromotionNote({ listing }: { listing: ListingSummary }) {
+  if (!listing.regular_price_minor || !listing.promo_ends_at) return null
+  return (
+    <span className="block text-[11px] font-normal text-muted-foreground">
+      <s>{formatCurrency(listing.regular_price_minor, listing.currency)}</s> jusqu&apos;au{' '}
+      {new Date(listing.promo_ends_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
+    </span>
+  )
+}
+
 export default function MerchantProductsPage() {
   const authStatus = useAuth((s) => s.status)
 
@@ -146,6 +165,10 @@ export default function MerchantProductsPage() {
   const [relistOptions, setRelistOptions] = useState<OptionDraft[] | null>(null)
   const [editOptions, setEditOptions] = useState<OptionDraft[] | null>(null)
   const [savedOptions, setSavedOptions] = useState('[]')
+  // Null until they are read: what was not read is not sent back.
+  const [editPrices, setEditPrices] = useState<QuantityPriceDraft[] | null>(null)
+  const [savedPrices, setSavedPrices] = useState('[]')
+  const [promoting, setPromoting] = useState<ListingSummary | null>(null)
   const [confirmingRelist, setConfirmingRelist] = useState(false)
 
   const reloadListings = useCallback(async (statusFilter: string) => {
@@ -299,7 +322,7 @@ export default function MerchantProductsPage() {
       condition: listing.condition,
       listing_type: listing.listing_type,
       currency: listing.currency,
-      priceMajor: minorToMajorInput(listing.price_minor, listing.currency),
+      priceMajor: minorToMajorInput(listing.regular_price_minor ?? listing.price_minor, listing.currency),
       stockQty: String(listing.stock_qty),
       is_negotiable: listing.is_negotiable,
       fulfillment_modes:
@@ -319,6 +342,7 @@ export default function MerchantProductsPage() {
     })
     setEditMedia([])
     setEditOptions(null)
+    setEditPrices(null)
     setLoadingMedia(true)
     try {
       const detail = await v2Catalog.getListing(listing.id)
@@ -326,6 +350,8 @@ export default function MerchantProductsPage() {
       const options = toOptionDrafts(detail.variants)
       setEditOptions(options)
       setSavedOptions(JSON.stringify(parseOptions(options)))
+      setEditPrices(toQuantityPriceDrafts(detail.quantity_prices, listing.currency))
+      setSavedPrices(JSON.stringify(detail.quantity_prices ?? []))
     } catch {
       setEditMedia(listing.primary_media ? [listing.primary_media] : [])
       // Without its options, the stock of a listing that has some stays locked.
@@ -392,6 +418,13 @@ export default function MerchantProductsPage() {
       toast.error(getErrorMessage(err, 'Options invalides.'))
       return
     }
+    let quantityPrices: QuantityPrice[] = []
+    try {
+      quantityPrices = parseQuantityPrices(editPrices ?? [], priceMinor, editForm.currency)
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Prix par quantité invalides.'))
+      return
+    }
     // The stock is only sent when the seller changed it: orders may have used some while the form was open.
     const optionsChanged = editOptions !== null && JSON.stringify(variants) !== savedOptions
     const stockQty = variants.length > 0 ? totalStock(editOptions ?? []) : Number.parseInt(editForm.stockQty, 10)
@@ -408,8 +441,12 @@ export default function MerchantProductsPage() {
         description: editForm.description.trim(),
         condition: editForm.condition,
         listing_type: editForm.listing_type,
-        currency: editForm.currency,
-        price_minor: priceMinor,
+        // Another price ends the promotion: it is only sent when the seller typed one.
+        ...(priceMinor !== (editing.regular_price_minor ?? editing.price_minor) || editForm.currency !== editing.currency
+          ? { currency: editForm.currency, price_minor: priceMinor }
+          : {}),
+        quantity_prices:
+          editPrices !== null && JSON.stringify(quantityPrices) !== savedPrices ? quantityPrices : undefined,
         stock_qty:
           optionsChanged || (variants.length === 0 && editForm.stockQty !== String(editing.stock_qty))
             ? stockQty
@@ -429,7 +466,11 @@ export default function MerchantProductsPage() {
             ? {
                 ...l,
                 ...updated,
+                // The answer leaves them out once the promotion is over.
+                regular_price_minor: updated.regular_price_minor,
+                promo_ends_at: updated.promo_ends_at,
                 has_variants: editOptions ? variants.length > 0 : l.has_variants,
+                has_quantity_prices: editPrices ? quantityPrices.length > 0 : l.has_quantity_prices,
                 category: cat ? { id: cat.id, slug: cat.slug, name: cat.name } : l.category,
               }
             : l,
@@ -646,10 +687,12 @@ export default function MerchantProductsPage() {
                             <p className="line-clamp-2 font-medium text-foreground md:line-clamp-1">{l.title}</p>
                             <p className="mt-0.5 font-semibold text-foreground tabular-nums md:hidden">
                               {formatCurrency(l.price_minor, l.currency)}
+                              <PromotionNote listing={l} />
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {CONDITION_LABELS[l.condition] || l.condition}
                               {l.is_negotiable ? ' | Négociable' : ''}
+                              {l.has_quantity_prices ? ' | Prix par quantité' : ''}
                               {l.media_count > 0 ? ` | ${l.media_count} photo${l.media_count > 1 ? 's' : ''}` : ''}
                             </p>
                           </div>
@@ -672,6 +715,7 @@ export default function MerchantProductsPage() {
                       </td>
                       <td className="hidden px-5 py-3.5 md:table-cell font-semibold text-foreground tabular-nums">
                         {formatCurrency(l.price_minor, l.currency)}
+                        <PromotionNote listing={l} />
                       </td>
                       <td className="hidden px-5 py-3.5 md:table-cell text-xs font-medium text-foreground tabular-nums">
                         {l.stock_qty}
@@ -704,6 +748,19 @@ export default function MerchantProductsPage() {
                               aria-label="Partager"
                             >
                               <Share className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {isPublic(l) && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              disabled={busy}
+                              onClick={() => setPromoting(l)}
+                              className={`h-10 w-10 md:h-8 md:w-8 hover:text-accent ${l.regular_price_minor ? 'text-accent' : 'text-muted-foreground'}`}
+                              title="Promotion"
+                              aria-label="Promotion"
+                            >
+                              <FeePercentIcon size={17} aria-hidden="true" />
                             </Button>
                           )}
                           {(l.status === 'active' || l.status === 'reserved') && (
@@ -910,6 +967,10 @@ export default function MerchantProductsPage() {
                   />
                   {editPriceError ? (
                     <p className="text-xs text-destructive">{editPriceError}</p>
+                  ) : editing?.regular_price_minor ? (
+                    <p className="text-xs text-muted-foreground">
+                      Prix hors promotion. Le changer arrête la promotion.
+                    </p>
                   ) : editPricePreview ? (
                     <p className="text-xs text-muted-foreground tabular-nums">
                       Affichage: {editPricePreview}
@@ -936,6 +997,11 @@ export default function MerchantProductsPage() {
                 {editOptions && (
                   <div className="sm:col-span-2">
                     <OptionsField options={editOptions} onChange={setEditOptions} />
+                  </div>
+                )}
+                {editPrices && (
+                  <div className="sm:col-span-2">
+                    <QuantityPricesField prices={editPrices} currency={editForm.currency} onChange={setEditPrices} />
                   </div>
                 )}
 
@@ -972,7 +1038,7 @@ export default function MerchantProductsPage() {
                   <div>
                     <p className="text-sm font-medium text-foreground">Prix négociable</p>
                     <p className="text-xs text-muted-foreground">
-                      Autorise les acheteurs à vous faire une offre dans la messagerie.
+                      Les acheteurs peuvent vous proposer un autre prix. Sans cela, ils commandent au prix affiché.
                     </p>
                   </div>
                   <Switch
@@ -1084,6 +1150,25 @@ export default function MerchantProductsPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <PromotionDialog
+        listing={promoting}
+        onClose={() => setPromoting(null)}
+        onSaved={(saved) =>
+          setListings((prev) =>
+            prev.map((l) =>
+              l.id === saved.id
+                ? {
+                    ...l,
+                    price_minor: saved.price_minor,
+                    regular_price_minor: saved.regular_price_minor,
+                    promo_ends_at: saved.promo_ends_at,
+                  }
+                : l,
+            ),
+          )
+        }
+      />
 
       {/* Relist Dialog */}
       <Dialog open={Boolean(relisting)} onOpenChange={(open) => !open && setRelisting(null)}>

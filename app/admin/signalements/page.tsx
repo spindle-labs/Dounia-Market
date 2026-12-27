@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
 export default function AdminReportsPage() {
@@ -50,6 +51,7 @@ export default function AdminReportsPage() {
   )
   const [resolutionNote, setResolutionNote] = useState('')
   const [savingReport, setSavingReport] = useState(false)
+  const [hideQuestion, setHideQuestion] = useState(false)
 
   const refresh = async (st: string, tt: string) => {
     setLoading(true)
@@ -95,6 +97,7 @@ export default function AdminReportsPage() {
     setResolving(report)
     setNextReportStatus('resolved')
     setResolutionNote(report.resolution_note || '')
+    setHideQuestion(false)
   }
 
   const handleResolve = async (e: React.FormEvent) => {
@@ -102,6 +105,9 @@ export default function AdminReportsPage() {
     if (!resolving) return
     setSavingReport(true)
     try {
+      if (hideQuestion) {
+        await v2Admin.hideQuestion(resolving.target_id, true, resolutionNote.trim() || undefined)
+      }
       const updated = await v2Admin.resolveReport(resolving.id, {
         status: nextReportStatus,
         resolution_note: resolutionNote.trim() || undefined,
@@ -109,7 +115,7 @@ export default function AdminReportsPage() {
       setReports((prev) =>
         reportStatus !== 'all' && updated.status !== reportStatus
           ? prev.filter((r) => r.id !== resolving.id)
-          : prev.map((r) => (r.id === resolving.id ? updated : r)),
+          : prev.map((r) => (r.id === resolving.id ? { ...r, ...updated } : r)),
       )
       toast.success('Signalement mis à jour.')
       setResolving(null)
@@ -124,7 +130,7 @@ export default function AdminReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Signalements"
-        subtitle="Traitez les abus signalés sur les annonces, les comptes utilisateurs et la messagerie."
+        subtitle="Traitez les abus signalés sur les annonces, les questions, les comptes et la messagerie."
         action={
           <Button
             variant="outline"
@@ -174,6 +180,7 @@ export default function AdminReportsPage() {
             <SelectItem value="listing">Annonces</SelectItem>
             <SelectItem value="user">Utilisateurs</SelectItem>
             <SelectItem value="message">Messages</SelectItem>
+            <SelectItem value="question">Questions</SelectItem>
           </SelectContent>
         </UiSelect>
       </div>
@@ -211,7 +218,8 @@ export default function AdminReportsPage() {
                   </td>
                   <td className="px-4 py-3 text-xs font-medium text-foreground">{REPORT_REASON_LABELS[report.reason] ?? report.reason}</td>
                   <td className="max-w-xs px-4 py-3 text-xs text-muted-foreground">
-                    <p className="line-clamp-2">{report.details || '-'}</p>
+                    {report.target_text && <p className="line-clamp-2 text-foreground">{report.target_text}</p>}
+                    <p className="line-clamp-2">{report.details || (report.target_text ? '' : '-')}</p>
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={report.status} />
@@ -240,6 +248,15 @@ export default function AdminReportsPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleResolve} className="space-y-4">
+            {resolving?.target_type === 'question' && (
+              <div className="space-y-3 border-y border-border py-3">
+                {resolving.target_text && <p className="text-sm whitespace-pre-line text-foreground">{resolving.target_text}</p>}
+                <div className="flex items-center justify-between gap-4">
+                  <Label htmlFor="hide-question">Retirer la question et sa réponse du site</Label>
+                  <Switch id="hide-question" checked={hideQuestion} onCheckedChange={setHideQuestion} />
+                </div>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>Statut de résolution</Label>
               <UiSelect

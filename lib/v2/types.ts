@@ -31,7 +31,7 @@ export type OtpPurpose = 'login' | 'register' | 'verify_email' | 'verify_phone'
 
 export type SellerSuborderNextStatus = 'preparing' | 'ready_for_pickup' | 'shipped'
 
-export type ReportTargetType = 'listing' | 'user' | 'message'
+export type ReportTargetType = 'listing' | 'user' | 'message' | 'question'
 
 export type ReportStatus = 'open' | 'reviewing' | 'resolved' | 'dismissed' | (string & {})
 
@@ -332,6 +332,7 @@ export interface PublicSellerProfile {
   rating_avg_bp: number
   rating_count: number
   response_time_sec?: number
+  follower_count: number
   stores: Store[] | null
   created_at: string
 }
@@ -566,7 +567,11 @@ export interface Listing {
   description: string
   condition: ListingCondition
   listing_type: ListingType
+  /** What one item costs now. During a promotion this is the reduced price. */
   price_minor: number
+  /** Only during a promotion: the price it comes back to, and when. */
+  regular_price_minor?: number
+  promo_ends_at?: string
   currency: CurrencyCode
   stock_qty: number
   is_negotiable: boolean
@@ -593,6 +598,7 @@ export interface ListingSummary extends Listing {
   primary_media?: ListingMedia
   /** The buyer has to choose an option. */
   has_variants: boolean
+  has_quantity_prices: boolean
   score?: number
 }
 
@@ -611,6 +617,38 @@ export interface ListingVariantInput {
   stock_qty?: number
 }
 
+/** From this many items, all options together, each one costs this much. */
+export interface QuantityPrice {
+  min_qty: number
+  price_minor: number
+}
+
+/** A question about a listing. Everybody reads it once the seller has answered. */
+export interface ListingQuestion {
+  id: string
+  question: string
+  answer?: string
+  answered_at?: string
+  created_at: string
+  mine: boolean
+}
+
+export interface ReceivedQuestion extends ListingQuestion {
+  listing_id: string
+  listing_title: string
+  listing_slug: string
+  photo_url?: string
+}
+
+export interface FollowedSeller {
+  seller_id: string
+  name: string
+  city?: string
+  verified: boolean
+  active_listings: number
+  followed_at: string
+}
+
 export interface ListingDetail extends Listing {
   category: CategorySummary
   store: StoreSummary
@@ -618,6 +656,7 @@ export interface ListingDetail extends Listing {
   media: ListingMedia[] | null
   /** Empty when the listing is sold as is. Otherwise stock_qty is their total. */
   variants: ListingVariant[] | null
+  quantity_prices: QuantityPrice[] | null
 }
 
 export interface ListingPage {
@@ -636,6 +675,7 @@ export interface Suggestions {
 export interface ListingSearchParams {
   q?: string
   category_id?: string
+  seller_id?: string
   city?: string
   condition?: ListingCondition
   listing_type?: ListingType
@@ -659,6 +699,8 @@ export interface CreateListingInputBody {
   currency: CurrencyCode
   stock_qty?: number
   variants?: ListingVariantInput[]
+  /** An empty list removes them. */
+  quantity_prices?: QuantityPrice[]
   is_negotiable?: boolean
   fulfillment_modes?: FulfillmentMode[]
   local_delivery_fee_minor?: number
@@ -680,6 +722,8 @@ export interface UpdateListingInputBody {
   currency?: CurrencyCode
   stock_qty?: number
   variants?: ListingVariantInput[]
+  /** An empty list removes them. */
+  quantity_prices?: QuantityPrice[]
   is_negotiable?: boolean
   fulfillment_modes?: FulfillmentMode[]
   local_delivery_fee_minor?: number
@@ -726,6 +770,7 @@ export interface CartItemView {
   listing_status: ListingStatus
   offer_applied: boolean
   offer_id?: string
+  quantity_price_applied: boolean
 }
 
 export interface CartView {
@@ -837,7 +882,15 @@ export interface CheckoutPreview {
   fulfillment_options: FulfillmentOption[] | null
 }
 
+/** One article bought at once: the cart is neither read nor emptied. */
+export interface DirectItem {
+  listing_id: string
+  variant_id?: string
+  qty: number
+}
+
 export interface CreateOrderInputBody {
+  item?: DirectItem
   delivery_address_id?: string
   delivery_address?: Record<string, unknown>
   fulfillment_mode?: FulfillmentMode
@@ -1379,7 +1432,10 @@ export interface Report {
   updated_at: string
 }
 
-export type AdminReport = Report
+export interface AdminReport extends Report {
+  /** The question reported, with its answer. */
+  target_text?: string
+}
 
 export interface CreateReportInputBody {
   target_type: ReportTargetType

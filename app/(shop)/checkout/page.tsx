@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import {
   Banknote,
   Building2,
@@ -31,6 +31,7 @@ import { formatMinor } from '@/lib/v2/money'
 import type {
   CheckoutPreview,
   DeliveryAddress,
+  DirectItem,
   FulfillmentMode,
   PaymentMethodInfo,
 } from '@/lib/v2/types'
@@ -115,8 +116,41 @@ function paymentMethodMeta(method: PaymentMethodInfo) {
   }
 }
 
+/** "Acheter maintenant" sends one article in the address of the page. Without it, the cart is ordered. */
+function readDirectItem(params: URLSearchParams): DirectItem | undefined {
+  const article = params.get('article')
+  if (!article) return undefined
+  const qty = Math.trunc(Number(params.get('quantite')))
+  return { listing_id: article, variant_id: params.get('option') ?? undefined, qty: qty >= 1 ? qty : 1 }
+}
+
 export default function CheckoutPage() {
+  return (
+    <Suspense fallback={<CheckoutSkeleton />}>
+      <Checkout />
+    </Suspense>
+  )
+}
+
+function CheckoutSkeleton() {
+  return (
+    <div className="container-page py-10 md:py-14">
+      <Skeleton className="h-10 w-64" />
+      <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_380px]">
+        <div className="space-y-4">
+          <Skeleton className="h-44 rounded-2xl" />
+          <Skeleton className="h-44 rounded-2xl" />
+        </div>
+        <Skeleton className="h-72 rounded-2xl" />
+      </div>
+    </div>
+  )
+}
+
+function Checkout() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const item = useMemo(() => readDirectItem(searchParams), [searchParams])
   const user = useAuth((s) => s.user)
   const authStatus = useAuth((s) => s.status)
   const cartItems = useCart((s) => s.items)
@@ -173,11 +207,11 @@ export default function CheckoutPage() {
       .then(async ([addrRes, pmRes]) => {
         const list = addrRes.addresses ?? []
         const addressId = (list.find((a) => a.is_default) ?? list[0])?.id ?? ''
-        const itemsOnly = await v2Checkout.preview(undefined, addressId)
+        const itemsOnly = await v2Checkout.preview(item, undefined, addressId)
         const firstMode = FULFILLMENT_OPTIONS.find((opt) =>
           itemsOnly.fulfillment_options?.some((o) => o.mode === opt.value && o.available),
         )?.value
-        const prevRes = firstMode ? await v2Checkout.preview(firstMode, addressId) : itemsOnly
+        const prevRes = firstMode ? await v2Checkout.preview(item, firstMode, addressId) : itemsOnly
         if (!active) return
         setFulfillmentMode(firstMode ?? '')
         setAddresses(list)
@@ -198,16 +232,16 @@ export default function CheckoutPage() {
     return () => {
       active = false
     }
-  }, [authStatus])
+  }, [authStatus, item])
 
-  /** Prices the cart again. A method that cannot reach the address stays selected, without a delivery price. */
+  /** Prices the order again. A method that cannot reach the address stays selected, without a delivery price. */
   async function reprice(mode: FulfillmentMode | '', addressId = selectedAddressId) {
     const request = ++previewRequestRef.current
     setRepricing(true)
     try {
-      let next = await v2Checkout.preview(undefined, addressId)
+      let next = await v2Checkout.preview(item, undefined, addressId)
       if (mode && next.fulfillment_options?.some((o) => o.mode === mode && o.available)) {
-        next = await v2Checkout.preview(mode, addressId)
+        next = await v2Checkout.preview(item, mode, addressId)
       }
       if (request !== previewRequestRef.current) return
       setPreview(next)
@@ -259,7 +293,7 @@ export default function CheckoutPage() {
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault()
     if (!preview || (preview.suborders?.length ?? 0) === 0) {
-      toast.error('Votre panier est vide.')
+      toast.error('Aucun article à commander.')
       return
     }
     if (!fulfillmentMode || !deliverable || !provider || repricing) return
@@ -272,6 +306,7 @@ export default function CheckoutPage() {
     try {
       const result = await v2Checkout.createOrder(
         {
+          item,
           delivery_address_id:
             fulfillmentMode !== 'pickup' && selectedAddressId ? selectedAddressId : undefined,
           fulfillment_mode: fulfillmentMode,
@@ -296,7 +331,7 @@ export default function CheckoutPage() {
       }
 
       idempotencyKeyRef.current = createIdempotencyKey()
-      await refreshCart()
+      if (!item) await refreshCart()
 
       if (result.checkout_url) {
         window.location.assign(result.checkout_url)
@@ -320,39 +355,33 @@ export default function CheckoutPage() {
   }
 
   if (loading || authStatus === 'idle' || authStatus === 'loading') {
-    return (
-      <div className="container-page py-10 md:py-14">
-        <Skeleton className="h-10 w-64" />
-        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_380px]">
-          <div className="space-y-4">
-            <Skeleton className="h-44 rounded-2xl" />
-            <Skeleton className="h-44 rounded-2xl" />
-          </div>
-          <Skeleton className="h-72 rounded-2xl" />
-        </div>
-      </div>
-    )
+    return <CheckoutSkeleton />
   }
 
-  if (previewError || !preview || (preview.suborders?.length ?? 0) === 0 || cartItems.length === 0) {
+  if (previewError || !preview || (preview.suborders?.length ?? 0) === 0 || (!item && cartItems.length === 0)) {
     return (
       <div className="container-page py-10 md:py-14">
         <h1 className="font-display text-3xl font-bold tracking-tight md:text-4xl">Commande</h1>
-        <RefusedLines className="mt-6" />
+        {!item && <RefusedLines className="mt-6" />}
         <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border border-border bg-card px-6 py-20 text-center shadow-soft">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-secondary/60 text-muted-foreground">
             <ShoppingBag className="h-7 w-7" strokeWidth={1.5} aria-hidden="true" />
           </div>
           <h2 className="mt-5 font-display text-xl font-bold tracking-tight">
-            {previewError ? 'Impossible de vérifier le panier' : 'Aucun article à commander'}
+            {previewError ? 'Commande impossible' : 'Aucun article à commander'}
           </h2>
           <p className="mt-2 max-w-md text-sm text-muted-foreground">
             {previewError || 'Ajoutez des articles à votre panier avant de commander.'}
           </p>
           {previewError ? (
-            <Button className="mt-6" onClick={() => location.reload()}>
-              Réessayer
-            </Button>
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              {item && (
+                <Button asChild variant="outline">
+                  <Link href={`/produit/${encodeURIComponent(item.listing_id)}`}>Revenir à l&apos;article</Link>
+                </Button>
+              )}
+              <Button onClick={() => location.reload()}>Réessayer</Button>
+            </div>
           ) : (
             <Button asChild className="mt-6">
               <Link href="/catalogue">Explorer le catalogue</Link>
@@ -377,7 +406,7 @@ export default function CheckoutPage() {
             ? "Vous payez à la remise, une fois l'article vérifié."
             : "Votre argent reste bloqué jusqu'à la remise de l'article."}
         </p>
-        <RefusedLines className="mt-5" />
+        {!item && <RefusedLines className="mt-5" />}
       </div>
 
       <form onSubmit={handlePlaceOrder} className="grid gap-8 lg:grid-cols-[1fr_400px]">
@@ -427,7 +456,7 @@ export default function CheckoutPage() {
                         ? formatDeliveryFee(option.shipping_minor, preview.currency)
                         : otherCity
                           ? `Pas à ${addressCity}`
-                          : 'Non proposé pour ce panier'}
+                          : item ? 'Non proposé' : 'Non proposé pour ce panier'}
                     </span>
                   </label>
                 )
@@ -435,8 +464,9 @@ export default function CheckoutPage() {
             </RadioGroup>
             {!fulfillmentMode && (
               <p className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
-                Vos vendeurs ne proposent aucun mode de remise en commun. Retirez des articles du
-                panier et commandez en plusieurs fois.
+                {item
+                  ? 'Aucun mode de remise ne convient à cette adresse. Choisissez-en une autre.'
+                  : 'Vos vendeurs ne proposent aucun mode de remise en commun. Retirez des articles du panier et commandez en plusieurs fois.'}
               </p>
             )}
           </section>
@@ -553,7 +583,7 @@ export default function CheckoutPage() {
 
             {usableMethods.length === 0 && (
               <p className="mt-4 text-sm text-muted-foreground">
-                Aucun mode de paiement n'est disponible pour ce panier. Écrivez-nous à
+                Aucun mode de paiement n'est disponible pour cette commande. Écrivez-nous à
                 support@douniamarket.com.
               </p>
             )}
@@ -593,9 +623,15 @@ export default function CheckoutPage() {
         {/* Canonical server checkout preview */}
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <div className="rounded-2xl border border-border bg-card p-6 shadow-soft">
-            <h2 className="font-display text-lg font-bold tracking-tight">
-              Récapitulatif
-            </h2>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="font-display text-lg font-bold tracking-tight">Récapitulatif</h2>
+              <Link
+                href={item ? `/produit/${encodeURIComponent(item.listing_id)}` : '/panier'}
+                className="text-[13px] font-medium text-foreground underline decoration-foreground/25 underline-offset-4 hover:text-accent"
+              >
+                Modifier
+              </Link>
+            </div>
 
             <div className="mt-4 space-y-4">
               {(preview.suborders ?? []).map((sub, idx) => (
@@ -608,12 +644,12 @@ export default function CheckoutPage() {
                     Colis {idx + 1}{fulfillmentMode ? ` - ${getFulfillmentLabel(fulfillmentMode)}` : ''}
                   </p>
                   <ul className="space-y-2">
-                    {(sub.items ?? []).map((it) => (
-                      <li key={it.listing_id} className="flex items-start justify-between gap-2">
+                    {(sub.items ?? []).map((it, line) => (
+                      <li key={line} className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium">
-                            {it.title}{' '}
-                            <span className="text-muted-foreground">x{it.qty}</span>
+                          <p className="line-clamp-2 font-medium">{it.title}</p>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            {it.qty} x {formatMinor(it.unit_price_minor, sub.currency)}
                           </p>
                           {it.offer_applied && (
                             <Badge
@@ -621,7 +657,7 @@ export default function CheckoutPage() {
                               className="mt-0.5 border-accent/25 bg-accent/10 px-1.5 py-0 text-[10px] text-accent"
                             >
                               <Tag className="mr-1 h-2.5 w-2.5" aria-hidden="true" />
-                              Offre négociée: {formatMinor(it.unit_price_minor, sub.currency)}
+                              Prix négocié
                             </Badge>
                           )}
                         </div>
