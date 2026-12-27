@@ -117,11 +117,34 @@ function paymentMethodMeta(method: PaymentMethodInfo) {
 }
 
 /** "Acheter maintenant" sends one article in the address of the page. Without it, the cart is ordered. */
-function readDirectItem(params: URLSearchParams): DirectItem | undefined {
-  const article = params.get('article')
+function readDirectItem(article: string | null, option: string | null, quantity: string | null): DirectItem | undefined {
   if (!article) return undefined
-  const qty = Math.trunc(Number(params.get('quantite')))
-  return { listing_id: article, variant_id: params.get('option') ?? undefined, qty: qty >= 1 ? qty : 1 }
+  const qty = Math.trunc(Number(quantity))
+  return { listing_id: article, variant_id: option ?? undefined, qty: qty >= 1 ? qty : 1 }
+}
+
+/**
+ * Ordering empties the cart, but leaves an article bought alone as it was. So its purchase has a name in the
+ * address of the page: reloading, or coming back from the payment, can never order it twice.
+ */
+function namePurchase(): string {
+  const name = createIdempotencyKey()
+  const params = new URLSearchParams(window.location.search)
+  params.set('achat', name)
+  window.history.replaceState(null, '', `${window.location.pathname}?${params}`)
+  return name
+}
+
+const orderedKey = (purchase: string) => `dounia_achat:${purchase}`
+
+/** The order this purchase became, when it was placed in this tab. */
+function orderOf(purchase: string | null): string | null {
+  if (!purchase) return null
+  try {
+    return sessionStorage.getItem(orderedKey(purchase))
+  } catch {
+    return null // Storage is blocked: the server still knows the purchase.
+  }
 }
 
 export default function CheckoutPage() {
@@ -150,7 +173,11 @@ function CheckoutSkeleton() {
 function Checkout() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const item = useMemo(() => readDirectItem(searchParams), [searchParams])
+  const article = searchParams.get('article')
+  const option = searchParams.get('option')
+  const quantity = searchParams.get('quantite')
+  const item = useMemo(() => readDirectItem(article, option, quantity), [article, option, quantity])
+  const purchase = searchParams.get('achat')
   const user = useAuth((s) => s.user)
   const authStatus = useAuth((s) => s.status)
   const cartItems = useCart((s) => s.items)
@@ -185,8 +212,9 @@ function Checkout() {
   const deliverable = optionFor(fulfillmentMode)?.available ?? false
   const addressCity = addresses.find((a) => a.id === selectedAddressId)?.city
 
-  // Stable idempotency key for this checkout submission attempt.
+  // One key for the cart, until it is ordered. An article bought alone uses the name in the address.
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey())
+  const [ordered] = useState(() => (item ? orderOf(purchase) : null))
 
   // Quick add address dialog
   const [addrOpen, setAddrOpen] = useState(false)
@@ -201,7 +229,7 @@ function Checkout() {
   const [addrSaving, setAddrSaving] = useState(false)
 
   useEffect(() => {
-    if (authStatus !== 'authenticated') return
+    if (authStatus !== 'authenticated' || ordered) return
     let active = true
     Promise.all([v2Addresses.list(), v2PaymentMethods.list()])
       .then(async ([addrRes, pmRes]) => {
@@ -232,7 +260,7 @@ function Checkout() {
     return () => {
       active = false
     }
-  }, [authStatus, item])
+  }, [authStatus, item, ordered])
 
   /** Prices the order again. A method that cannot reach the address stays selected, without a delivery price. */
   async function reprice(mode: FulfillmentMode | '', addressId = selectedAddressId) {
@@ -303,6 +331,7 @@ function Checkout() {
     }
 
     setSubmitting(true)
+    const name = item ? (purchase ?? namePurchase()) : null
     try {
       const result = await v2Checkout.createOrder(
         {
@@ -315,7 +344,8 @@ function Checkout() {
           customer_phone: phoneValue.trim() || undefined,
           expected_total_minor: preview.total_minor,
         },
-        idempotencyKeyRef.current,
+        // With the buyer: a link to this page sent to somebody else is another purchase.
+        name ? `${name}.${user?.id ?? ''}` : idempotencyKeyRef.current,
       )
 
       // Store one-time 6-digit handoff PINs in sessionStorage only (never in URL).
@@ -330,8 +360,16 @@ function Checkout() {
         }
       }
 
-      idempotencyKeyRef.current = createIdempotencyKey()
-      if (!item) await refreshCart()
+      if (name) {
+        try {
+          sessionStorage.setItem(orderedKey(name), result.order.id)
+        } catch {
+          // Only the shortcut to the order is lost.
+        }
+      } else {
+        idempotencyKeyRef.current = createIdempotencyKey()
+        await refreshCart()
+      }
 
       if (result.checkout_url) {
         window.location.assign(result.checkout_url)
@@ -347,6 +385,8 @@ function Checkout() {
         toast.error(err.message)
         await reprice(fulfillmentMode)
       } else {
+        // The server closed that order: its name would only give the same refusal again.
+        if (item && err instanceof V2ApiError && /payment initiation failed/.test(err.problem.detail ?? '')) namePurchase()
         toast.error(err instanceof Error ? err.message : "La commande n'a pas pu être créée.")
       }
     } finally {
@@ -354,8 +394,33 @@ function Checkout() {
     }
   }
 
-  if (loading || authStatus === 'idle' || authStatus === 'loading') {
+  if ((loading && !ordered) || authStatus === 'idle' || authStatus === 'loading') {
     return <CheckoutSkeleton />
+  }
+
+  if (ordered) {
+    return (
+      <div className="container-page py-10 md:py-14">
+        <h1 className="font-display text-3xl font-bold tracking-tight md:text-4xl">Cette commande est déjà passée</h1>
+        <p className="mt-3 max-w-xl text-muted-foreground">
+          Elle est dans vos commandes. Vous pouvez la suivre, la payer si ce n&apos;est pas encore fait, ou l&apos;annuler.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button asChild>
+            <Link href={`/compte/commandes/${encodeURIComponent(ordered)}`}>Voir ma commande</Link>
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              namePurchase()
+              window.location.reload()
+            }}
+          >
+            Commander à nouveau
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   if (previewError || !preview || (preview.suborders?.length ?? 0) === 0 || (!item && cartItems.length === 0)) {

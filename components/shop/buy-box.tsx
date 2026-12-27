@@ -14,7 +14,7 @@ import {
   Truck,
 } from '@/components/icons'
 import { toast } from 'sonner'
-import { v2Sellers, v2Trust } from '@/lib/v2/client'
+import { createIdempotencyKey, v2Sellers, v2Trust } from '@/lib/v2/client'
 import { formatMinor, formatRatingFromBp, multiplyMinor } from '@/lib/v2/money'
 import { mainPhoto, smallPhoto } from '@/lib/v2/photos'
 import { shopName } from '@/lib/v2/shop-name'
@@ -143,6 +143,7 @@ export function BuyBox({
     const params = new URLSearchParams({ article: listing.id })
     if (variant) params.set('option', variant.id)
     params.set('quantite', String(qty))
+    params.set('achat', createIdempotencyKey())
     router.push(`/checkout?${params}`)
   }
 
